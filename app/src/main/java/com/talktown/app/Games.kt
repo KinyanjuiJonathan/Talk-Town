@@ -391,6 +391,7 @@ fun KikoSaysGame(app: TalkTownState, back: () -> Unit) {
             if (idx >= list.size) {
                 GameDone(app, "🤸", "Great moves!", done, { game++ }, back)
             } else Column(Modifier.padding(18.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                val m = list[idx]
                 Text("Move ${idx + 1} of ${list.size}", fontWeight = FontWeight.Bold, color = Palette.Ink)
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(progress = { timer.value }, modifier = Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(50)),
