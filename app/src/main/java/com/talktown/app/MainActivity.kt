@@ -1,0 +1,395 @@
+package com.talktown.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
+
+class MainActivity : ComponentActivity() {
+    private lateinit var app: TalkTownState
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        app = TalkTownState(applicationContext)
+        setContent { TalkTownTheme { TalkTownApp(app) } }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        app.listener.stop()
+        app.speaker.stop()
+    }
+
+    override fun onDestroy() {
+        app.release()
+        super.onDestroy()
+    }
+}
+
+enum class Screen { Onboarding, Town, WordHouse, TalkCafe, SayIt, Quiz, Stories, Games, Memory, Bubbles, Spell, KikoSays, Stickers, Parent }
+
+@Composable
+fun TalkTownApp(app: TalkTownState) {
+    var stack by remember { mutableStateOf(listOf(if (app.progress.onboarded) Screen.Town else Screen.Onboarding)) }
+    val go: (Screen) -> Unit = { s -> app.speaker.stop(); stack = stack + s }
+    val back: () -> Unit = {
+        app.speaker.stop(); app.listener.stop()
+        if (stack.size > 1) stack = stack.dropLast(1)
+    }
+    BackHandler(enabled = stack.size > 1) { back() }
+
+    LaunchedEffect(Unit) {
+        app.progress.registerVisit()
+        delay(1500)
+        app.update = Updater.check(app.context)
+    }
+
+    Box(Modifier.fillMaxSize().background(Palette.Sky).systemBarsPadding()) {
+        when (stack.last()) {
+            Screen.Onboarding -> OnboardingScreen(app) { stack = listOf(Screen.Town) }
+            Screen.Town -> TownScreen(app, go)
+            Screen.WordHouse -> WordHouseScreen(app, back)
+            Screen.TalkCafe -> TalkCafeScreen(app, back)
+            Screen.SayIt -> SayItScreen(app, back)
+            Screen.Quiz -> QuizScreen(app, back)
+            Screen.Stories -> StoriesScreen(app, back)
+            Screen.Games -> GamesHubScreen(app, back, go)
+            Screen.Memory -> MemoryGame(app, back)
+            Screen.Bubbles -> BubblePopGame(app, back)
+            Screen.Spell -> SpellGame(app, back)
+            Screen.KikoSays -> KikoSaysGame(app, back)
+            Screen.Stickers -> StickerAlbumScreen(app, back)
+            Screen.Parent -> ParentCornerScreen(app, back)
+        }
+        UpdateDialog(app)
+    }
+}
+
+// ---------------------------------------------------------------- Update pop-up
+
+@Composable
+fun UpdateDialog(app: TalkTownState) {
+    val info = app.update
+    if (info != null) UpdateDialogContent(app, info)
+}
+
+@Composable
+private fun UpdateDialogContent(app: TalkTownState, info: UpdateInfo) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var downloading by remember { mutableStateOf(false) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var file by remember { mutableStateOf<File?>(null) }
+
+    fun installNow(f: File) {
+        val opened = Updater.install(ctx, f)
+        message = if (opened) "Tap Install to finish the update. 🎉"
+        else "Please allow Talk Town to install updates, then come back and tap Update now again."
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!downloading) app.update = null },
+        containerColor = Color.White,
+        title = { Text("🎉 A new Talk Town is here!", fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column {
+                Text("Version ${info.versionName} has new fun things to learn.", fontSize = 16.sp)
+                if (info.notes.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(info.notes.take(280), fontSize = 14.sp, color = Palette.Ink.copy(alpha = 0.75f))
+                }
+                if (downloading) {
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = Palette.Grass)
+                    Text("Downloading… ${(progress * 100).toInt()}%", fontSize = 14.sp)
+                }
+                message?.let { Spacer(Modifier.height(8.dp)); Text(it, fontSize = 14.sp, color = Palette.Grape) }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !downloading,
+                colors = ButtonDefaults.buttonColors(containerColor = Palette.Grass),
+                onClick = {
+                    val ready = file
+                    if (ready != null && ready.exists()) installNow(ready) else {
+                    downloading = true
+                    message = null
+                    scope.launch {
+                        try {
+                            val f = Updater.download(ctx, info) { progress = it }
+                            file = f
+                            installNow(f)
+                        } catch (e: Exception) {
+                            message = "The download didn't work. Check the internet and try again."
+                        } finally {
+                            downloading = false
+                        }
+                    }
+                    }
+                },
+            ) { Text("Update now", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            TextButton(enabled = !downloading, onClick = { app.update = null }) { Text("Later") }
+        },
+    )
+}
+
+// ---------------------------------------------------------------- Onboarding
+
+private val avatars = listOf("🦁", "🐘", "🦒", "🦓", "🐒", "🐢", "🦋", "🐬", "🦄", "🐼", "🐯", "🐸")
+
+@Composable
+fun OnboardingScreen(app: TalkTownState, onDone: () -> Unit) {
+    val p = app.progress
+    var step by remember { mutableIntStateOf(0) }
+    LaunchedEffect(step) {
+        delay(400)
+        when (step) {
+            0 -> { app.say("Hello! I'm Kiko. Welcome to Talk Town!", Lang.EN); app.speaker.speak("Jambo! Karibu!", Lang.SW, queue = true) }
+            1 -> app.say("What's your name?", Lang.EN)
+            2 -> app.say("Pick your animal friend!", Lang.EN)
+            3 -> app.say("How old are you?", Lang.EN)
+            4 -> app.say("What would you like to learn?", Lang.EN)
+        }
+    }
+    SkyBackground {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(24.dp))
+            Text("Talk Town", fontSize = 46.sp, fontWeight = FontWeight.Black, color = Color.White)
+            Text("English • Kiswahili", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+            Spacer(Modifier.height(20.dp))
+            when (step) {
+                0 -> {
+                    Kiko("Hello! I'm Kiko the parrot. 🦜\nJambo! Karibu Talk Town!", size = 90)
+                    Spacer(Modifier.height(30.dp))
+                    FunButton("Let's go! ▶", Palette.Grass, Modifier.fillMaxWidth()) { step = 1 }
+                }
+                1 -> {
+                    Kiko("What's your name? A grown-up can type it.\nJina lako ni nani?")
+                    Spacer(Modifier.height(20.dp))
+                    OutlinedTextField(
+                        value = p.name, onValueChange = { p.name = it.take(20) },
+                        singleLine = true, placeholder = { Text("Your name") },
+                        shape = RoundedCornerShape(20.dp), textStyle = LocalTextStyle.current.copy(fontSize = 24.sp),
+                        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.White, unfocusedContainerColor = Color.White),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(20.dp))
+                    FunButton("Next ▶", Palette.Grass, Modifier.fillMaxWidth()) { step = 2 }
+                }
+                2 -> {
+                    Kiko("Pick your animal friend!\nChagua rafiki yako!")
+                    Spacer(Modifier.height(16.dp))
+                    avatars.chunked(4).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            row.forEach { a ->
+                                val sel = a == p.avatar
+                                Box(
+                                    Modifier.padding(6.dp).size(72.dp).shadow(4.dp, CircleShape).clip(CircleShape)
+                                        .background(if (sel) Palette.Sun else Color.White)
+                                        .border(if (sel) 4.dp else 0.dp, Palette.Orange, CircleShape)
+                                        .clickable { p.avatar = a },
+                                    contentAlignment = Alignment.Center,
+                                ) { Text(a, fontSize = 38.sp) }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    FunButton("Next ▶", Palette.Grass, Modifier.fillMaxWidth()) { step = 3 }
+                }
+                3 -> {
+                    Kiko("How old are you?\nUna miaka mingapi?")
+                    Spacer(Modifier.height(16.dp))
+                    listOf(
+                        Triple("🐣", "1 – 3 years", "Tiny Talkers"),
+                        Triple("🐥", "4 – 6 years", "Little Explorers"),
+                        Triple("🦅", "7 – 10 years", "Super Speakers"),
+                    ).forEachIndexed { i, (e, age, name) ->
+                        val sel = p.ageBand == i
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 6.dp).shadow(4.dp, RoundedCornerShape(24.dp))
+                                .clip(RoundedCornerShape(24.dp)).background(if (sel) Palette.Sun else Color.White)
+                                .clickable { p.ageBand = i }.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(e, fontSize = 40.sp)
+                            Spacer(Modifier.width(14.dp))
+                            Column {
+                                Text(name, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink)
+                                Text(age, fontSize = 16.sp, color = Palette.Ink)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    FunButton("Next ▶", Palette.Grass, Modifier.fillMaxWidth()) { step = 4 }
+                }
+                else -> {
+                    Kiko("What shall we learn?\nTujifunze nini?")
+                    Spacer(Modifier.height(16.dp))
+                    listOf("🇬🇧 British English", "🇰🇪 Kiswahili", "🇬🇧🇰🇪 Both! / Zote mbili!").forEachIndexed { i, label ->
+                        val sel = p.focus == i
+                        Box(
+                            Modifier.fillMaxWidth().padding(vertical = 6.dp).shadow(4.dp, RoundedCornerShape(24.dp))
+                                .clip(RoundedCornerShape(24.dp)).background(if (sel) Palette.Sun else Color.White)
+                                .clickable { p.focus = i }.padding(18.dp),
+                        ) { Text(label, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink) }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    FunButton("Open Talk Town! 🏘️", Palette.Berry, Modifier.fillMaxWidth()) {
+                        p.onboarded = true
+                        p.saveProfile()
+                        onDone()
+                    }
+                }
+            }
+            Spacer(Modifier.height(40.dp))
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Town map (home)
+
+private data class Place(val screen: Screen, val emoji: String, val title: String, val sub: String, val color: Color)
+
+private val places = listOf(
+    Place(Screen.TalkCafe, "☕", "Talk Café", "Chat with Kiko", Color(0xFFFF8C42)),
+    Place(Screen.WordHouse, "📖", "Word House", "Dictionary • Kamusi", Color(0xFF00A6F4)),
+    Place(Screen.SayIt, "🎤", "Say It!", "Speak & win stars", Color(0xFFFF5C8A)),
+    Place(Screen.Quiz, "🏫", "Quiz School", "Test yourself", Color(0xFF8E5CF7)),
+    Place(Screen.Stories, "📚", "Story Corner", "Hadithi", Color(0xFF14B8A6)),
+    Place(Screen.Games, "🎡", "Games Park", "Play & learn", Color(0xFF3CC46A)),
+    Place(Screen.Stickers, "🌟", "Sticker Album", "Your prizes", Color(0xFFF2A900)),
+    Place(Screen.Parent, "🔒", "Grown-ups", "Progress & settings", Color(0xFF64748B)),
+)
+
+private val tips = listOf(
+    "Tap a building to start! 🏘️",
+    "Jambo means hello in Kiswahili! 👋",
+    "In Britain, a sweater is called a jumper! 🧶",
+    "Asante means thank you! 🙏",
+    "Every 10 stars wins you a new sticker! 🌟",
+    "Try Talk Café and chat with me! ☕",
+    "Haraka haraka haina baraka — slow and steady! 🐢",
+    "In Britain, trucks are called lorries! 🚚",
+)
+
+@Composable
+fun TownScreen(app: TalkTownState, go: (Screen) -> Unit) {
+    val p = app.progress
+    var tipIdx by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(6500); tipIdx = (tipIdx + 1) % tips.size } }
+    val cel = rememberCelebration()
+    var giftText by remember { mutableStateOf<String?>(null) }
+    val wotd = remember { Words.wordOfTheDay() }
+
+    SkyBackground {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            contentPadding = PaddingValues(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(58.dp).shadow(4.dp, CircleShape).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                        Text(p.avatar, fontSize = 32.sp)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (p.name.isBlank()) "Hello, friend!" else "Hello, ${p.name}!", fontSize = 22.sp,
+                            fontWeight = FontWeight.ExtraBold, color = Palette.Ink, maxLines = 1)
+                        Text("🔥 ${p.streak}-day streak", fontSize = 15.sp, color = Palette.Ink, fontWeight = FontWeight.SemiBold)
+                    }
+                    StarPill(p.stars)
+                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) { Kiko(tips[tipIdx]) }
+            if (p.giftAvailable || giftText != null) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(
+                        Modifier.fillMaxWidth().shadow(6.dp, RoundedCornerShape(26.dp)).clip(RoundedCornerShape(26.dp))
+                            .background(Brush.horizontalGradient(listOf(Palette.Berry, Palette.Grape)))
+                            .clickable(enabled = giftText == null) {
+                                val n = p.openGift()
+                                giftText = "You got $n stars! Come back tomorrow for another gift. 🎁"
+                                app.say("Hooray! You got $n stars!", Lang.EN)
+                                cel.fire()
+                            }
+                            .padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("🎁", fontSize = 44.sp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(giftText ?: "Daily gift! Tap to open • Zawadi ya leo!", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                WhiteCard(Modifier.fillMaxWidth()) {
+                    Text("✨ Word of the Day • Neno la Leo", fontWeight = FontWeight.ExtraBold, color = Palette.Grape, fontSize = 16.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(wotd.emoji, fontSize = 52.sp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("🇬🇧 ${wotd.en}", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+                            Text("🇰🇪 ${wotd.sw}", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+                        }
+                        SpeakChip(app, wotd.en, Lang.EN, "🇬🇧")
+                        Spacer(Modifier.width(6.dp))
+                        SpeakChip(app, wotd.sw, Lang.SW, "🇰🇪")
+                    }
+                }
+            }
+            items(places) { place ->
+                Column(
+                    Modifier.fillMaxWidth().height(150.dp).shadow(8.dp, RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp))
+                        .background(Brush.verticalGradient(listOf(place.color, place.color.copy(alpha = 0.78f))))
+                        .clickable { go(place.screen) }.padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(place.emoji, fontSize = 50.sp)
+                    Text(place.title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, textAlign = TextAlign.Center)
+                    Text(place.sub, fontSize = 13.sp, color = Color.White, textAlign = TextAlign.Center, maxLines = 1)
+                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(30.dp)) }
+        }
+        CelebrationLayer(cel)
+    }
+}

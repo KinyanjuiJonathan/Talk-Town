@@ -1,0 +1,420 @@
+package com.talktown.app
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private fun gamePool(band: Int): List<Word> {
+    val all = Words.forAge(band)
+    val shared = all.groupBy { it.emoji }.filter { it.value.size > 1 }.keys
+    return all.filter { it.emoji !in shared && it.cat != "Greetings" && it.cat != "Time" }
+}
+
+// ================================================================ Games hub
+
+@Composable
+fun GamesHubScreen(app: TalkTownState, back: () -> Unit, go: (Screen) -> Unit) {
+    val games = listOf(
+        Triple(Screen.Memory, "🃏", "Memory Match") to Palette.Grape,
+        Triple(Screen.Bubbles, "🫧", "Bubble Pop") to Palette.Sea,
+        Triple(Screen.Spell, "🔤", "Spell It!") to Palette.Orange,
+        Triple(Screen.KikoSays, "🦜", "Kiko Says") to Palette.Berry,
+    )
+    val subs = mapOf(
+        Screen.Memory to "Match pictures and words", Screen.Bubbles to "Pop the word you hear",
+        Screen.Spell to "Build words letter by letter", Screen.KikoSays to "Listen and move your body!",
+    )
+    SkyBackground(top = Color(0xFFA7F0B8), bottom = Color(0xFFF0FFF3)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            ScreenHeader("Games Park", "🎡", back, app.progress.stars)
+            Column(Modifier.padding(16.dp)) {
+                Kiko("Let's play! Tucheze!")
+                Spacer(Modifier.height(12.dp))
+                games.forEach { (g, color) ->
+                    val (screen, emoji, title) = g
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 7.dp).shadow(6.dp, RoundedCornerShape(26.dp))
+                            .clip(RoundedCornerShape(26.dp)).background(color).clickable { go(screen) }.padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(emoji, fontSize = 48.sp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                            Text(subs[screen] ?: "", fontSize = 15.sp, color = Color.White)
+                        }
+                        Text("▶", fontSize = 28.sp, color = Color.White)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GameDone(app: TalkTownState, emoji: String, title: String, stars: Int, onAgain: () -> Unit, onBack: () -> Unit) {
+    val cel = rememberCelebration()
+    LaunchedEffect(Unit) {
+        app.progress.addStars(stars)
+        app.progress.recordGame()
+        cel.fire()
+        app.say("Hooray! You won $stars stars!", Lang.EN)
+    }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text(emoji, fontSize = 110.sp)
+            Text(title, fontSize = 36.sp, fontWeight = FontWeight.Black, color = Palette.Ink, textAlign = TextAlign.Center)
+            Text("+$stars ⭐", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+            Spacer(Modifier.height(24.dp))
+            FunButton("🔁 Play again", Palette.Grape, Modifier.fillMaxWidth(), onClick = onAgain)
+            Spacer(Modifier.height(10.dp))
+            FunButton("🎡 Games Park", Palette.Grass, Modifier.fillMaxWidth(), onClick = onBack)
+        }
+        CelebrationLayer(cel)
+    }
+}
+
+// ================================================================ Memory Match
+
+private data class MemCard(val pair: Int, val face: String, val isPicture: Boolean, val word: Word)
+
+@Composable
+fun MemoryGame(app: TalkTownState, back: () -> Unit) {
+    var lang by remember { mutableStateOf(app.defaultLang()) }
+    var round by remember { mutableIntStateOf(0) }
+    val pairs = when (app.progress.ageBand) { 0 -> 3; 1 -> 4; else -> 6 }
+    val cards = remember(round, lang) {
+        gamePool(app.progress.ageBand).shuffled().take(pairs).flatMapIndexed { i, w ->
+            listOf(MemCard(i, w.emoji, true, w), MemCard(i, w.text(lang), false, w))
+        }.shuffled()
+    }
+    val open = remember(round, lang) { mutableStateListOf<Int>() }
+    val matched = remember(round, lang) { mutableStateListOf<Int>() }
+    var busy by remember(round, lang) { mutableStateOf(false) }
+    var moves by remember(round, lang) { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+
+    SkyBackground(top = Color(0xFFD7C4FF), bottom = Color(0xFFF6F1FF)) {
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader("Memory Match", "🃏", back, app.progress.stars)
+            if (matched.size == pairs) {
+                GameDone(app, "🧠", if (lang == Lang.EN) "Super memory!" else "Kumbukumbu nzuri!", pairs, { round++ }, back)
+            } else Column(Modifier.padding(horizontal = 14.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                LangToggle(lang) { lang = it }
+                Text("Find the picture and its word! • Moves: $moves", color = Palette.Ink, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(vertical = 8.dp))
+                val cols = if (cards.size == 8) 4 else 3
+                cards.indices.chunked(cols).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { i ->
+                            val c = cards[i]
+                            val faceUp = i in open || c.pair in matched
+                            val flip by animateFloatAsState(if (faceUp) 0f else 180f, tween(300), label = "flip")
+                            Box(
+                                Modifier.weight(1f).padding(vertical = 5.dp).aspectRatio(0.82f)
+                                    .graphicsLayer { rotationY = flip; cameraDistance = 12f * density }
+                                    .shadow(5.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp))
+                                    .background(
+                                        if (flip > 90f) Brush.linearGradient(listOf(Palette.Grape, Palette.Berry))
+                                        else Brush.linearGradient(listOf(if (c.pair in matched) Color(0xFFDFF7E6) else Color.White, Color.White))
+                                    )
+                                    .clickable(enabled = !busy && !faceUp) {
+                                        open.add(i)
+                                        app.say(c.word.text(lang), lang)
+                                        if (open.size == 2) {
+                                            moves++
+                                            val a = cards[open[0]]
+                                            val b = cards[open[1]]
+                                            if (a.pair == b.pair) {
+                                                matched.add(a.pair)
+                                                open.clear()
+                                            } else {
+                                                busy = true
+                                                scope.launch { delay(1000); open.clear(); busy = false }
+                                            }
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (flip > 90f) Text("❓", fontSize = 34.sp)
+                                else Text(c.face, fontSize = if (c.isPicture) 44.sp else 18.sp, fontWeight = FontWeight.ExtraBold,
+                                    color = Palette.Ink, textAlign = TextAlign.Center, modifier = Modifier.padding(4.dp))
+                            }
+                        }
+                        repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                Spacer(Modifier.height(30.dp))
+            }
+        }
+    }
+}
+
+// ================================================================ Bubble Pop
+
+@Composable
+fun BubblePopGame(app: TalkTownState, back: () -> Unit) {
+    var lang by remember { mutableStateOf(app.defaultLang()) }
+    var game by remember { mutableIntStateOf(0) }
+    var round by remember(game) { mutableIntStateOf(0) }
+    var score by remember(game) { mutableIntStateOf(0) }
+    val rounds = 8
+    val count = when (app.progress.ageBand) { 0 -> 3; 1 -> 4; else -> 6 }
+    val options = remember(game, round, lang) { gamePool(app.progress.ageBand).shuffled().take(count) }
+    val target = remember(options) { options.random() }
+    var popped by remember(game, round) { mutableIntStateOf(-1) }
+    var wrong by remember(game, round) { mutableIntStateOf(-1) }
+    var firstTry by remember(game, round) { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    val prompt = if (lang == Lang.EN) "Pop the ${target.en}!" else "Pasua ${target.sw}!"
+
+    LaunchedEffect(game, round, lang) { delay(350); if (round < rounds) app.say(prompt, lang) }
+
+    SkyBackground(top = Color(0xFF7FD6FF), bottom = Color(0xFFE5F8FF)) {
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader("Bubble Pop", "🫧", back, app.progress.stars)
+            if (round >= rounds) {
+                GameDone(app, "🫧", if (lang == Lang.EN) "Pop-tastic!" else "Hodari sana!", score, { game++ }, back)
+            } else Column(Modifier.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                LangToggle(lang) { lang = it }
+                Spacer(Modifier.height(10.dp))
+                Text(prompt, fontSize = 30.sp, fontWeight = FontWeight.Black, color = Palette.Ink, textAlign = TextAlign.Center)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Round ${round + 1}/$rounds  •  ⭐ $score", fontWeight = FontWeight.Bold, color = Palette.Ink)
+                    Spacer(Modifier.width(10.dp))
+                    SpeakChip(app, prompt, lang)
+                }
+                Spacer(Modifier.height(16.dp))
+                options.chunked(if (count <= 4) 2 else 3).forEachIndexed { r, row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        row.forEachIndexed { c, w ->
+                            val i = r * 3 + c
+                            FloatingBubble(w.emoji, i, popped == i, wrong == i) {
+                                if (popped >= 0) return@FloatingBubble
+                                if (w == target) {
+                                    popped = i
+                                    if (firstTry) score++
+                                    app.say(Grader.praise(lang), lang)
+                                    scope.launch { delay(800); round++ }
+                                } else {
+                                    wrong = i
+                                    firstTry = false
+                                    app.say(w.text(lang), lang)
+                                    scope.launch { delay(600); wrong = -1 }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingBubble(emoji: String, index: Int, popped: Boolean, wrong: Boolean, onTap: () -> Unit) {
+    val t = rememberInfiniteTransition(label = "bubble$index")
+    val bob by t.animateFloat(-10f, 10f, infiniteRepeatable(tween(1100 + index * 170, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob")
+    val popScale by animateFloatAsState(if (popped) 1.6f else 1f, tween(300), label = "pop")
+    val popAlpha by animateFloatAsState(if (popped) 0f else 1f, tween(350), label = "popA")
+    val shake by animateFloatAsState(if (wrong) 12f else 0f, spring(dampingRatio = 0.2f), label = "shake")
+    Box(
+        Modifier.padding(10.dp).size(104.dp)
+            .graphicsLayer { translationY = bob * density; translationX = shake * density; scaleX = popScale; scaleY = popScale }
+            .alpha(popAlpha)
+            .clip(CircleShape)
+            .background(Brush.radialGradient(listOf(Color.White, Color(0xFFBDEBFF), Color(0xFF7CC8FF))))
+            .clickable(onClick = onTap),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(emoji, fontSize = 48.sp)
+        Text("✨", fontSize = 16.sp, modifier = Modifier.align(Alignment.TopStart).padding(16.dp))
+    }
+}
+
+// ================================================================ Spell It
+
+@Composable
+fun SpellGame(app: TalkTownState, back: () -> Unit) {
+    var lang by remember { mutableStateOf(app.defaultLang()) }
+    val band = app.progress.ageBand
+    val pool = remember(lang) { Words.spellable(lang, band).shuffled() }
+    var idx by remember(lang) { mutableIntStateOf(0) }
+    var solved by remember(lang) { mutableIntStateOf(0) }
+    val w = pool[idx % pool.size]
+    val word = w.text(lang).lowercase()
+    val tiles = remember(idx, lang) { word.toList().withIndex().shuffled() }
+    val chosen = remember(idx, lang) { mutableStateListOf<Int>() }
+    var status by remember(idx, lang) { mutableIntStateOf(0) } // 0 playing, 1 right, 2 wrong
+    val scope = rememberCoroutineScope()
+    val cel = rememberCelebration()
+    val built = chosen.joinToString("") { k -> tiles[k].value.toString() }
+
+    LaunchedEffect(idx, lang) { delay(300); app.say(w.text(lang), lang) }
+    LaunchedEffect(built) {
+        if (built.length == word.length && status == 0) {
+            if (built == word) {
+                status = 1; solved++
+                app.progress.addStars(2); app.progress.learn(w.id)
+                cel.fire()
+                app.say("${Grader.praise(lang)} ${w.text(lang)}", lang)
+            } else {
+                status = 2
+                app.say(Grader.tryAgain(lang), lang)
+                delay(1000)
+                chosen.clear(); status = 0
+            }
+        }
+    }
+
+    SkyBackground(top = Color(0xFFFFCB9A), bottom = Color(0xFFFFF4E8)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            ScreenHeader("Spell It!", "🔤", back, app.progress.stars)
+            Column(Modifier.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                LangToggle(lang) { lang = it }
+                Text("Solved: $solved", fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.padding(top = 8.dp))
+                Text(w.emoji, fontSize = 110.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (lang == Lang.EN) "Listen and spell" else "Sikiliza na uandike", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+                    Spacer(Modifier.width(8.dp))
+                    SpeakChip(app, w.text(lang), lang)
+                }
+                Spacer(Modifier.height(14.dp))
+                // answer slots
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    word.indices.forEach { i ->
+                        val ch = built.getOrNull(i)?.toString() ?: ""
+                        val bg = when (status) { 1 -> Palette.Grass; 2 -> Palette.Berry; else -> Color.White }
+                        Box(Modifier.size(width = 40.dp, height = 50.dp).shadow(3.dp, RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(12.dp)).background(bg), contentAlignment = Alignment.Center) {
+                            Text(ch.uppercase(), fontSize = 26.sp, fontWeight = FontWeight.Black, color = if (status == 0) Palette.Ink else Color.White)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(22.dp))
+                // letter tiles
+                tiles.indices.chunked(5).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 5.dp)) {
+                        row.forEach { k ->
+                            val used = k in chosen
+                            Box(
+                                Modifier.size(56.dp).shadow(if (used) 0.dp else 5.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp))
+                                    .background(if (used) Color(0xFFE2E8F0) else Palette.Orange)
+                                    .clickable(enabled = !used && status == 0) {
+                                        chosen.add(k)
+                                        app.say(tiles[k].value.toString(), lang)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) { Text(tiles[k].value.uppercase(), fontSize = 28.sp, fontWeight = FontWeight.Black, color = Color.White) }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    FunButton("⌫ Undo", Palette.Sea, Modifier.weight(1f), enabled = chosen.isNotEmpty() && status == 0) { chosen.removeAt(chosen.lastIndex) }
+                    FunButton(if (status == 1) "Next ▶" else "Skip ▶", Palette.Grass, Modifier.weight(1f)) { idx++ }
+                }
+                Spacer(Modifier.height(30.dp))
+            }
+        }
+        CelebrationLayer(cel)
+    }
+}
+
+// ================================================================ Kiko Says — a moving and listening game
+
+private data class Move(val emoji: String, val en: String, val sw: String)
+
+private val moves = listOf(
+    Move("🦘", "Jump up high!", "Ruka juu!"),
+    Move("💃", "Dance!", "Cheza ngoma!"),
+    Move("👏", "Clap your hands!", "Piga makofi!"),
+    Move("🙆", "Touch your head!", "Gusa kichwa chako!"),
+    Move("🦩", "Stand on one leg!", "Simama kwa mguu mmoja!"),
+    Move("🐸", "Hop like a frog!", "Ruka kama chura!"),
+    Move("👋", "Wave your hands!", "Punga mikono yako!"),
+    Move("🪑", "Sit down!", "Kaa chini!"),
+    Move("🧍", "Stand up!", "Simama!"),
+    Move("👃", "Touch your nose!", "Gusa pua yako!"),
+    Move("🦁", "Roar like a lion!", "Nguruma kama simba!"),
+    Move("🐘", "Stomp like an elephant!", "Kanyaga kama tembo!"),
+    Move("🤫", "Be very, very quiet!", "Nyamaza kabisa!"),
+    Move("🌀", "Turn around!", "Zunguka!"),
+    Move("👂", "Touch your ears!", "Gusa masikio yako!"),
+    Move("😁", "Give a big smile!", "Tabasamu sana!"),
+    Move("🐒", "Jump like a monkey!", "Ruka kama tumbili!"),
+    Move("🦋", "Fly like a butterfly!", "Ruka kama kipepeo!"),
+)
+
+@Composable
+fun KikoSaysGame(app: TalkTownState, back: () -> Unit) {
+    val focus = app.progress.focus
+    var game by remember { mutableIntStateOf(0) }
+    val list = remember(game) { moves.shuffled().take(8) }
+    var idx by remember(game) { mutableIntStateOf(0) }
+    var done by remember(game) { mutableIntStateOf(0) }
+    val timer = remember(game, idx) { Animatable(1f) }
+
+    LaunchedEffect(game, idx) {
+        if (idx >= list.size) return@LaunchedEffect
+        val m = list[idx]
+        delay(300)
+        if (focus != 1) app.speaker.speak("Kiko says: ${m.en}", Lang.EN)
+        if (focus != 0) app.speaker.speak("Kiko anasema: ${m.sw}", Lang.SW, queue = focus != 1)
+        timer.animateTo(0f, tween(9000, easing = LinearEasing))
+    }
+
+    SkyBackground(top = Color(0xFFFFB3C9), bottom = Color(0xFFFFF0F5)) {
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader("Kiko Says", "🦜", back, app.progress.stars)
+            if (idx >= list.size) {
+                GameDone(app, "🤸", "Great moves!", done, { game++ }, back)
+            } else Column(Modifier.padding(18.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Move ${idx + 1} of ${list.size}", fontWeight = FontWeight.Bold, color = Palette.Ink)
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(progress = { timer.value }, modifier = Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(50)),
+                    color = Palette.Berry, trackColor = Color.White)
+                Spacer(Modifier.height(16.dp))
+                Kiko(null, size = 80)
+                Text(m.emoji, fontSize = 120.sp)
+                if (focus != 1) Text("Kiko says: ${m.en}", fontSize = 28.sp, fontWeight = FontWeight.Black, color = Palette.Ink, textAlign = TextAlign.Center)
+                if (focus != 0) Text("Kiko anasema: ${m.sw}", fontSize = if (focus == 1) 28.sp else 22.sp,
+                    fontWeight = FontWeight.Bold, color = if (focus == 1) Palette.Ink else Palette.Berry, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(24.dp))
+                FunButton("✅ I did it! • Nimeweza!", Palette.Grass, Modifier.fillMaxWidth(), fontSize = 22) {
+                    done++
+                    app.say(Grader.praise(if (focus == 1) Lang.SW else Lang.EN), if (focus == 1) Lang.SW else Lang.EN)
+                    idx++
+                }
+                Spacer(Modifier.height(10.dp))
+                FunButton("🔊 Say it again", Palette.Sea, Modifier.fillMaxWidth()) {
+                    if (focus != 1) app.speaker.speak(m.en, Lang.EN)
+                    if (focus != 0) app.speaker.speak(m.sw, Lang.SW, queue = focus != 1)
+                }
+                Spacer(Modifier.height(10.dp))
+                TextButton(onClick = { idx++ }) { Text("Skip ▶", fontSize = 18.sp) }
+            }
+        }
+    }
+}

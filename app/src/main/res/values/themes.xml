@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sky">#FF8ED8FF</color>
+    <color name="icon_bg">#FFFFC93C</color>
+    <style name="Theme.TalkTown" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">@color/sky</item>
+        <item name="android:windowBackground">@color/sky</item>
+    </style>
+</resources>
