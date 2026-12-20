@@ -20,7 +20,15 @@ A colourful, fully **offline** Android app that helps children aged **1–10** s
 - 🐥 **4–6 Little Explorers:** 3 choices, plus speaking and sentences.
 - 🦅 **7–10 Super Speakers:** 4 choices, longer spelling words, translation and fill-the-gap questions, and stricter pronunciation marking.
 
+## Hands-free conversations
+In Talk Café and Say It!, Kiko speaks and then listens automatically, so the child doesn't press any buttons. If the child starts talking while Kiko is speaking, Kiko stops and listens. Answers are marked and Kiko moves on by himself. If a child stays quiet, Kiko asks once more and then waits for a tap on the microphone. Grown-ups can turn off interrupting in Grown-ups' Corner.
+
+## British and American English
+Pick 🇬🇧 British, 🇺🇸 American or both. Word House shows both words (biscuit / cookie, lorry / truck) and plays both accents. Either word is accepted as a correct answer.
+
 ## Offline
+On first start, **Language setup** asks for the microphone and opens the voice installer. On Android 13+ it also starts the offline listening downloads by itself and shows a ✅ as each one finishes. When an offline pack is missing and the phone is online, listening uses the internet instead.
+
 Everything (words, stories, conversations, games and progress) is stored inside the app. The app uses the phone's own text-to-speech and speech recognition. **For the best results, install these once while you're online:**
 - **Voices:** Settings → Text-to-speech → Speech Services by Google → Install voice data → *English (United Kingdom)* and *Swahili*.
 - **Listening:** Google app / Voice input → Offline speech recognition → download *English (UK)* and *Swahili*.
