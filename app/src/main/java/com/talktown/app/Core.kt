@@ -140,7 +140,7 @@ class Progress(context: Context) {
     var age by mutableIntStateOf(p.getInt("ageYears", listOf(2, 5, 8)[p.getInt("age", 1).coerceIn(0, 2)]))
         private set
 
-    fun setAge(years: Int) {
+    fun chooseAge(years: Int) {
         age = years.coerceIn(1, 10)
         ageBand = when { age <= 3 -> 0; age <= 6 -> 1; else -> 2 }
         p.edit().putInt("ageYears", age).putInt("age", ageBand).apply()

@@ -76,7 +76,7 @@ object Coach {
                         ?: swNumbers.indexOf(w).takeIf { it >= 0 }?.plus(1)
                         ?: when (w) { "miwili" -> 2; "mitatu" -> 3; "minne" -> 4; "mitano" -> 5; "minane" -> 8; "mmoja" -> 1; else -> null }
                 }
-                if (n != null) progress.setAge(n)
+                if (n != null) progress.chooseAge(n)
             }
             "colour" -> words.firstNotNullOfOrNull { colourWords[it] }?.let { progress.setFact("colour", it) }
             "fruit" -> words.firstNotNullOfOrNull { fruitWords[it] }?.let { progress.setFact("fruit", it) }

@@ -182,8 +182,8 @@ private fun ParentPanel(app: TalkTownState, go: (Screen) -> Unit) {
                 singleLine = true, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             Text("Age (years)", fontWeight = FontWeight.Bold, color = Palette.Ink)
-            ChoiceRow((1..5).map { "$it" }, p.age - 1) { p.setAge(it + 1) }
-            ChoiceRow((6..10).map { "$it" }, p.age - 6) { p.setAge(it + 6) }
+            ChoiceRow((1..5).map { "$it" }, p.age - 1) { p.chooseAge(it + 1) }
+            ChoiceRow((6..10).map { "$it" }, p.age - 6) { p.chooseAge(it + 6) }
             Text("Learning focus", fontWeight = FontWeight.Bold, color = Palette.Ink)
             ChoiceRow(listOf("English", "Kiswahili"), p.focus) { p.focus = it; p.saveProfile() }
             Text("Which English", fontWeight = FontWeight.Bold, color = Palette.Ink)

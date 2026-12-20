@@ -257,7 +257,7 @@ fun OnboardingScreen(app: TalkTownState, onDone: () -> Unit) {
                                     Modifier.padding(5.dp).size(60.dp).shadow(4.dp, CircleShape).clip(CircleShape)
                                         .background(if (sel) Palette.Sun else Color.White)
                                         .border(if (sel) 4.dp else 0.dp, Palette.Orange, CircleShape)
-                                        .clickable { p.setAge(n) },
+                                        .clickable { p.chooseAge(n) },
                                     contentAlignment = Alignment.Center,
                                 ) { Text("$n", fontSize = 28.sp, fontWeight = FontWeight.Black, color = Palette.Ink) }
                             }
