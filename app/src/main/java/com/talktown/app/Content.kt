@@ -5,14 +5,17 @@ package com.talktown.app
 data class Turn(
     val ask: String,
     val keywords: List<String>,
+    /** The best answer. May hold slots like {name}, {age}, {colour} filled from what the child has told Kiko. */
     val model: String,
     val wrong: List<String>,
+    /** What this answer tells Kiko about the child (name, age, colour, fruit, feeling), if anything. */
+    val slot: String? = null,
 )
 
 data class Chat(val emoji: String, val title: String, val lang: Lang, val turns: List<Turn>)
 
-private fun t(ask: String, keywords: String, model: String, wrong: String) =
-    Turn(ask, keywords.split(";").map { it.trim() }, model, wrong.split(";").map { it.trim() })
+private fun t(ask: String, keywords: String, model: String, wrong: String, slot: String? = null) =
+    Turn(ask, keywords.split(";").map { it.trim() }, model, wrong.split(";").map { it.trim() }, slot)
 
 private const val EN_COLOURS = "red;blue;green;yellow;black;white;orange;pink;purple;brown;grey;gray"
 private const val EN_NUMBERS = "one;two;three;four;five;six;seven;eight;nine;ten;1;2;3;4;5;6;7;8;9;10"
@@ -22,13 +25,13 @@ private const val SW_NUMBERS = "moja;mbili;tatu;nne;tano;sita;saba;nane;tisa;kum
 object Talks {
     val all: List<Chat> = listOf(
         Chat("👋", "Meeting a New Friend", Lang.EN, listOf(
-            t("Hello! I'm Kiko. What's your name?", "my name is;i am;i'm;im;name;called", "My name is Amani.", "It is raining.;I like cake."),
+            t("Hello! I'm Kiko. What's your name?", "my name is;i am;i'm;im;name;called", "My name is {name}.", "It is raining.;I like cake.", "name"),
             t("Lovely to meet you! How are you today?", "fine;good;happy;well;great;okay;ok;brilliant;super", "I'm very well, thank you.", "I am a table.;Blue."),
-            t("How old are you?", "years;old;$EN_NUMBERS", "I am six years old.", "I am a car.;Yes, please."),
-            t("What's your favourite colour?", EN_COLOURS, "My favourite colour is blue.", "My favourite colour is Tuesday.;I am sleeping."),
+            t("How old are you?", "years;old;$EN_NUMBERS", "I am {age}.", "I am a car.;Yes, please.", "age"),
+            t("What's your favourite colour?", EN_COLOURS, "My favourite colour is {colour}.", "My favourite colour is Tuesday.;I am sleeping.", "colour"),
         )),
         Chat("🍌", "At the Market", Lang.EN, listOf(
-            t("Good morning! What would you like to buy?", "please;like;want;some;banana;bananas;mango;mangoes;orange;oranges;apple;apples;pineapple;cookie;cookies;biscuit;biscuits", "I would like some bananas, please.", "I would like a cloud.;Goodnight."),
+            t("Good morning! What would you like to buy?", "please;like;want;some;banana;bananas;mango;mangoes;orange;oranges;apple;apples;pineapple;cookie;cookies;biscuit;biscuits", "I would like some {fruit}, please.", "I would like a cloud.;Goodnight.", "fruit"),
             t("Lovely! How many would you like?", EN_NUMBERS, "Three, please.", "Purple.;I am a monkey."),
             t("Here you are! What do we say?", "thank you;thanks;thank", "Thank you very much!", "Go away!;I want more!"),
             t("Goodbye! Have a lovely day!", "bye;goodbye;you too;see you;thank you", "Goodbye! You too!", "Good morning!;I am hungry."),
@@ -40,7 +43,7 @@ object Talks {
             t("What do we say when we need help?", "help;please;excuse me", "Excuse me, can you help me, please?", "Give it to me now!;Goodbye."),
         )),
         Chat("😊", "How Do You Feel?", Lang.EN, listOf(
-            t("Hello! How are you feeling today?", "happy;sad;tired;good;fine;excited;angry;great;well;okay", "I feel happy today!", "I feel like a banana.;Tuesday."),
+            t("Hello! How are you feeling today?", "happy;sad;tired;good;fine;excited;angry;great;well;okay", "I feel {feeling} today!", "I feel like a banana.;Tuesday.", "feeling"),
             t("What makes you happy?", "play;playing;family;friends;mum;mom;dad;ice cream;games;stories;singing;dancing", "Playing with my friends makes me happy.", "A table makes me happy.;No."),
             t("If a friend is sad, what can you do?", "help;hug;share;play;talk;kind;smile;cuddle", "I can give them a hug and play with them.", "I can laugh at them.;I can run away."),
         )),
@@ -56,13 +59,13 @@ object Talks {
         )),
 
         Chat("👋", "Rafiki Mpya", Lang.SW, listOf(
-            t("Jambo! Mimi ni Kiko. Jina lako ni nani?", "jina langu;naitwa;mimi ni;jina", "Jina langu ni Amani.", "Mvua inanyesha.;Ninapenda keki."),
+            t("Jambo! Mimi ni Kiko. Jina lako ni nani?", "jina langu;naitwa;mimi ni;jina", "Jina langu ni {name}.", "Mvua inanyesha.;Ninapenda keki.", "name"),
             t("Nafurahi kukutana nawe! Habari yako leo?", "nzuri;salama;njema;poa;sijambo;safi;vizuri", "Nzuri sana, asante.", "Meza.;Bluu."),
-            t("Una miaka mingapi?", "miaka;nina;$SW_NUMBERS", "Nina miaka sita.", "Mimi ni gari.;Ndiyo, tafadhali."),
-            t("Unapenda rangi gani?", SW_COLOURS, "Ninapenda rangi ya bluu.", "Ninapenda Jumanne.;Nimelala."),
+            t("Una miaka mingapi?", "miaka;nina;$SW_NUMBERS", "Nina {age}.", "Mimi ni gari.;Ndiyo, tafadhali.", "age"),
+            t("Unapenda rangi gani?", SW_COLOURS, "Ninapenda {colour}.", "Ninapenda Jumanne.;Nimelala.", "colour"),
         )),
         Chat("🍌", "Sokoni", Lang.SW, listOf(
-            t("Habari za asubuhi! Ungependa kununua nini?", "ndizi;embe;maembe;chungwa;machungwa;nanasi;tafadhali;nataka;naomba;ningependa", "Naomba ndizi, tafadhali.", "Naomba wingu.;Usiku mwema."),
+            t("Habari za asubuhi! Ungependa kununua nini?", "ndizi;embe;maembe;chungwa;machungwa;nanasi;tafadhali;nataka;naomba;ningependa", "Naomba {fruit}, tafadhali.", "Naomba wingu.;Usiku mwema.", "fruit"),
             t("Vizuri! Unataka ngapi?", SW_NUMBERS, "Tatu, tafadhali.", "Zambarau.;Mimi ni tumbili."),
             t("Haya, chukua! Tunasema nini?", "asante", "Asante sana!", "Ondoka!;Nataka zaidi!"),
             t("Kwaheri! Siku njema!", "kwaheri;nawe;asante;tuonane", "Kwaheri! Nawe pia!", "Habari za asubuhi!;Nina njaa."),
@@ -74,7 +77,7 @@ object Talks {
             t("Tunasema nini tunapohitaji msaada?", "nisaidie;tafadhali;samahani;msaada;saidia", "Samahani, tafadhali nisaidie.", "Nipe sasa hivi!;Kwaheri."),
         )),
         Chat("😊", "Unajisikiaje?", Lang.SW, listOf(
-            t("Habari! Unajisikiaje leo?", "furaha;huzuni;nimechoka;vizuri;nzuri;salama;najisikia", "Nina furaha leo!", "Ninajisikia kama ndizi.;Jumanne."),
+            t("Habari! Unajisikiaje leo?", "furaha;huzuni;nimechoka;vizuri;nzuri;salama;najisikia", "Nina {feeling} leo!", "Ninajisikia kama ndizi.;Jumanne.", "feeling"),
             t("Nini kinakufurahisha?", "kucheza;familia;marafiki;mama;baba;rafiki;hadithi;kuimba", "Kucheza na marafiki zangu kunanifurahisha.", "Meza inanifurahisha.;Hapana."),
             t("Rafiki yako akiwa na huzuni, utafanya nini?", "nitamkumbatia;kumkumbatia;kucheza;nitamsaidia;kumsaidia;kuzungumza;nitacheza;nitamfariji", "Nitamkumbatia na kucheza naye.", "Nitamcheka.;Nitakimbia."),
         )),

@@ -20,7 +20,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -235,9 +240,18 @@ fun TalkCafeScreen(app: TalkTownState, back: () -> Unit) {
     }
 }
 
-private data class Bubble(val fromKiko: Boolean, val text: String, val stars: Int = 0)
+private data class Bubble(
+    val fromKiko: Boolean,
+    val text: String,
+    val stars: Int = 0,
+    /** Words to highlight because the child left them out. */
+    val missing: Set<String> = emptySet(),
+)
 
-/** Runs one Talk Café chat as a real back-and-forth. The microphone opens by itself after every question. */
+/**
+ * Runs one Talk Café chat as a real conversation lesson. The microphone opens by itself after every question.
+ * Wrong or half answers get a gentle correction with the missing words highlighted, then another try.
+ */
 private class ChatController(val app: TalkTownState, val chat: Chat) {
     val lang = chat.lang
     val talker = Talker(app)
@@ -246,6 +260,7 @@ private class ChatController(val app: TalkTownState, val chat: Chat) {
     var total by mutableIntStateOf(0)
     var tapMode by mutableStateOf(false)
     var finished by mutableStateOf(false)
+    var offerChoice by mutableStateOf(false)
     var note by mutableStateOf<String?>(null)
     var onFinish: () -> Unit = {}
     private var started = false
@@ -253,6 +268,8 @@ private class ChatController(val app: TalkTownState, val chat: Chat) {
     private var attempts = 0
 
     val turn: Turn? get() = chat.turns.getOrNull(turnIdx)
+    /** The model answer, filled in with what Kiko knows about this child. */
+    val model: String get() = turn?.let { Coach.render(it.model, lang, app.progress) } ?: ""
     private fun t(en: String, sw: String) = if (lang == Lang.SW) sw else en
 
     fun start() {
@@ -263,31 +280,54 @@ private class ChatController(val app: TalkTownState, val chat: Chat) {
 
     private fun kiko(text: String, listen: Boolean, after: () -> Unit = {}) {
         bubbles.add(Bubble(true, text))
+        speak(text, listen, after)
+    }
+
+    private fun speak(text: String, listen: Boolean, after: () -> Unit = {}) {
         talker.say(text, lang, listen && !tapMode,
             onHeard = { heard(it) }, onSilence = { silent(it) }, onFail = { f, m -> failed(f, m) }, onSpoken = after)
     }
 
+    /** Kiko corrects: says what to say, and shows the sentence with the missing words highlighted. */
+    private fun correct(intro: String, said: String?) {
+        val m = model
+        val missing = if (said == null) emptySet() else Coach.missingWords(m, said).toSet()
+        bubbles.add(Bubble(true, intro))
+        bubbles.add(Bubble(true, m, missing = missing))
+        speak("$intro $m", listen = true)
+    }
+
     private fun askCurrent() {
-        val tn = turn ?: return finish()
-        best = 0; attempts = 0; note = null
-        kiko(tn.ask, listen = true)
+        if (turn == null) return finish()
+        best = 0; attempts = 0; note = null; offerChoice = false
+        kiko(turn!!.ask, listen = true)
     }
 
     private fun heard(h: List<String>) {
         val tn = turn ?: return
-        attempts++
-        val st = when {
-            Grader.containsKeyword(h, tn.keywords) -> 3
-            Grader.bestScore(h, tn.model) >= 0.55f -> 2
-            else -> 1
+        val said = h.first()
+        // Spoken commands work once Kiko has offered a choice.
+        if (offerChoice || attempts > 0) when (Coach.command(h)) {
+            "next" -> { bubbles.add(Bubble(false, said)); advance(); return }
+            "again" -> { bubbles.add(Bubble(false, said)); tryAgain(); return }
         }
-        bubbles.add(Bubble(false, h.first(), st))
+        Coach.learn(tn.slot, h, app.progress)
+        val m = model
+        attempts++
+        val onTopic = Grader.containsKeyword(h, tn.keywords) || Grader.bestScore(h, m) >= 0.55f
+        val full = h.any { Coach.isFullSentence(m, it) }
+        val st = when { onTopic && full -> 3; onTopic -> 2; else -> 1 }
+        bubbles.add(Bubble(false, said, st))
         best = maxOf(best, st)
         when {
             st == 3 -> kiko(Grader.praise(lang), false) { advance() }
-            st == 2 -> kiko("${Grader.praise(lang)} " + t("You can also say: ", "Unaweza pia kusema: ") + "\"${tn.model}\"", false) { advance() }
-            attempts < 2 -> kiko("${Grader.tryAgain(lang)} " + t("Try saying: ", "Jaribu kusema: ") + "\"${tn.model}\"", true)
-            else -> kiko(t("Good effort! We say: ", "Jitihada nzuri! Tunasema: ") + "\"${tn.model}\"", false) { advance() }
+            attempts >= 3 || offerChoice -> {
+                offerChoice = true
+                kiko(t("Well tried! Shall we try again, or move on? Say \"again\" or \"next\".",
+                    "Umejaribu vizuri! Tujaribu tena, au tuendelee? Sema \"tena\" au \"endelea\"."), listen = true)
+            }
+            st == 2 -> correct(t("Good answer! Now say it as a whole sentence:", "Jibu zuri! Sasa sema sentensi nzima:"), said)
+            else -> correct(t("Not quite. Let's try again! You can say:", "Si sawa kabisa. Tujaribu tena! Unaweza kusema:"), said)
         }
     }
 
@@ -299,17 +339,28 @@ private class ChatController(val app: TalkTownState, val chat: Chat) {
     }
 
     fun tapped(choice: String) {
-        val tn = turn ?: return
+        if (turn == null) return
         talker.cancel()
-        if (choice == tn.model) {
+        if (choice == model) {
             bubbles.add(Bubble(false, choice, 3))
-            best = 3
-            kiko(Grader.praise(lang), false) { advance() }
+            best = maxOf(best, 3)
+            kiko(Grader.praise(lang) + " " + t("Now can you say it out loud?", "Sasa unaweza kusema kwa sauti?"), listen = true) {}
+            // Saying it out loud is a bonus; move on after Kiko's praise if they stay quiet.
+            offerChoice = true
         } else {
             bubbles.add(Bubble(false, choice, 0))
-            kiko(t("Hmm, that doesn't quite fit. Try again!", "Hmm, hilo halifai. Jaribu tena!"), listen = true)
+            correct(t("Hmm, that doesn't quite fit. The answer is:", "Hmm, hilo halifai. Jibu ni:"), null)
         }
     }
+
+    fun tryAgain() {
+        if (turn == null) return
+        offerChoice = false
+        attempts = 0
+        correct(t("Let's try it together. Say:", "Tujaribu pamoja. Sema:"), null)
+    }
+
+    fun next() { talker.cancel(); advance() }
 
     private fun failed(f: ListenFail, msg: String) {
         tapMode = true
@@ -324,9 +375,9 @@ private class ChatController(val app: TalkTownState, val chat: Chat) {
     }
 
     fun help() {
-        val tn = turn ?: return
-        note = t("💡 Try: ", "💡 Jaribu: ") + tn.model
-        talker.say(tn.model, lang, !tapMode, onHeard = { heard(it) }, onSilence = { silent(it) }, onFail = { f, m -> failed(f, m) })
+        if (turn == null) return
+        note = t("💡 Try: ", "💡 Jaribu: ") + model
+        speak(model, listen = true)
     }
 
     fun repeatQuestion() {
@@ -345,6 +396,7 @@ private class ChatController(val app: TalkTownState, val chat: Chat) {
     private fun finish() {
         if (finished) return
         finished = true
+        offerChoice = false
         kiko(t("What a brilliant chat! You earned $total stars. 🎉", "Mazungumzo mazuri sana! Umepata nyota $total. 🎉"), false)
         app.progress.recordTalk()
         onFinish()
@@ -374,7 +426,10 @@ private fun ChatRoom(app: TalkTownState, chat: Chat, onExit: () -> Unit) {
     LaunchedEffect(ctl.bubbles.size) { if (ctl.bubbles.isNotEmpty()) listState.animateScrollToItem(ctl.bubbles.size - 1) }
 
     val turn = ctl.turn
-    val choices = remember(ctl, ctl.turnIdx) { turn?.let { (it.wrong + it.model).shuffled() } ?: emptyList() }
+    // Tap answers use what Kiko knows about this child (their name, age, favourite colour…).
+    val choices = remember(ctl, ctl.turnIdx, app.progress.facts, app.progress.age) {
+        turn?.let { (it.wrong + ctl.model).shuffled() } ?: emptyList()
+    }
 
     SkyBackground(top = Color(0xFFFFD29B), bottom = Color(0xFFFFF5E6)) {
         Column(Modifier.fillMaxSize()) {
@@ -404,6 +459,13 @@ private fun ChatRoom(app: TalkTownState, chat: Chat, onExit: () -> Unit) {
                         }
                     }
                     ctl.note?.let { Text(it, color = Palette.Grape, textAlign = TextAlign.Center, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp)) }
+                    if (ctl.offerChoice) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            FunButton(tr("🔁 Try again", "🔁 Jaribu tena"), Palette.Sea, Modifier.weight(1f), fontSize = 17) { ctl.tryAgain() }
+                            FunButton(tr("Next ▶", "Endelea ▶"), Palette.Grass, Modifier.weight(1f), fontSize = 17) { ctl.next() }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
                         TextButton(onClick = { ctl.help() }) { Text(tr("💡 Help", "💡 Msaada"), fontSize = 15.sp) }
                         TextButton(onClick = { ctl.repeatQuestion() }) { Text(tr("🔁 Ask again", "🔁 Uliza tena"), fontSize = 15.sp) }
@@ -429,10 +491,26 @@ private fun ChatBubble(app: TalkTownState, b: Bubble, lang: Lang) {
                 .background(if (b.fromKiko) Color.White else Palette.Grape)
                 .clickable { app.say(b.text, lang) }.padding(12.dp),
         ) {
-            Text(b.text, fontSize = 18.sp, color = if (b.fromKiko) Palette.Ink else Color.White, fontWeight = FontWeight.SemiBold)
+            if (b.missing.isNotEmpty()) {
+                Text(highlighted(b.text, b.missing), fontSize = 19.sp, color = Palette.Ink, fontWeight = FontWeight.SemiBold)
+                Text(tr("✏️ Orange words were missing", "✏️ Maneno ya rangi ya chungwa yalikosekana"), fontSize = 12.sp, color = Palette.Orange)
+            } else {
+                Text(b.text, fontSize = 18.sp, color = if (b.fromKiko) Palette.Ink else Color.White, fontWeight = FontWeight.SemiBold)
+            }
             if (!b.fromKiko && b.stars > 0) Text("⭐".repeat(b.stars), fontSize = 16.sp)
         }
         if (!b.fromKiko) Text(app.progress.avatar, fontSize = 32.sp)
+    }
+}
+
+/** The correct sentence, with the words the child missed in bold orange. */
+private fun highlighted(text: String, missing: Set<String>): AnnotatedString = buildAnnotatedString {
+    text.split(" ").forEachIndexed { i, token ->
+        if (i > 0) append(" ")
+        val key = Grader.normalize(token)
+        if (key.isNotEmpty() && key in missing) {
+            withStyle(SpanStyle(color = Palette.Orange, fontWeight = FontWeight.Black, textDecoration = TextDecoration.Underline)) { append(token) }
+        } else append(token)
     }
 }
 

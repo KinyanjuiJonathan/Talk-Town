@@ -136,6 +136,32 @@ class Progress(context: Context) {
         p.edit().apply { if (name == null) remove("voice_$tag") else putString("voice_$tag", name) }.apply()
     }
 
+    /** The child's age in years (1–10). */
+    var age by mutableIntStateOf(p.getInt("ageYears", listOf(2, 5, 8)[p.getInt("age", 1).coerceIn(0, 2)]))
+        private set
+
+    fun setAge(years: Int) {
+        age = years.coerceIn(1, 10)
+        ageBand = when { age <= 3 -> 0; age <= 6 -> 1; else -> 2 }
+        p.edit().putInt("ageYears", age).putInt("age", ageBand).apply()
+    }
+
+    /** Things the child has told Kiko (favourite colour, fruit, feeling…), used to personalise answers. */
+    var facts by mutableStateOf(
+        listOf("name", "colour", "fruit", "feeling").mapNotNull { k -> p.getString("fact_$k", null)?.let { k to it } }.toMap()
+    )
+        private set
+
+    fun fact(key: String): String? = facts[key]
+    fun setFact(key: String, value: String) {
+        facts = facts + (key to value)
+        p.edit().putString("fact_$key", value).apply()
+    }
+    fun clearFacts() {
+        facts.keys.forEach { p.edit().remove("fact_$it").apply() }
+        facts = emptyMap()
+    }
+
     var stars by mutableIntStateOf(p.getInt("stars", 0))
         private set
     var streak by mutableIntStateOf(p.getInt("streak", 0))
@@ -205,7 +231,7 @@ class Progress(context: Context) {
     fun resetAll() {
         p.edit().clear().apply()
         onboarded = false; setupDone = false; name = ""; avatar = "🦁"; ageBand = 1; focus = 0; speechRate = 0.95f
-        bargeIn = true; accent = 0
+        bargeIn = true; accent = 0; age = 5; facts = emptyMap()
         stars = 0; streak = 0; learned = emptySet(); quizzes = 0; quizPercentTotal = 0
         talks = 0; storiesRead = 0; gamesPlayed = 0; giftDay = ""; lastDay = ""
     }
@@ -375,6 +401,12 @@ class Listener(private val context: Context) {
         private set
     var level by mutableFloatStateOf(0f)
         private set
+    /** What the child is saying right now, word by word (live captions). */
+    var partial by mutableStateOf("")
+        private set
+    /** True when the last tries heard sound but no words: the room is probably noisy. */
+    var noisy by mutableStateOf(false)
+        private set
     /** Offline status per language tag (only known on Android 13+). */
     var offline by mutableStateOf<Map<String, OfflineState>>(emptyMap())
         private set
@@ -398,10 +430,17 @@ class Listener(private val context: Context) {
         if (r == null) { fail(ListenFail.Other, "Oops! Let's try that again."); return }
         recognizer = r
         var lastPartial = ""
+        var loudFrames = 0
+        var frames = 0
+        partial = ""
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { listening = true }
             override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) { level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f) }
+            override fun onRmsChanged(rmsdB: Float) {
+                level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                frames++
+                if (rmsdB > 6f) loudFrames++
+            }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() { level = 0f }
             override fun onError(error: Int) {
@@ -417,8 +456,10 @@ class Listener(private val context: Context) {
                         return
                     }
                 }
+                val silentKind = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                if (silentKind) noisy = frames > 20 && loudFrames * 3 > frames && lastPartial.isBlank()
                 // Soft voices often give a partial guess and then "no match": use the guess.
-                if ((error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) && lastPartial.isNotBlank()) {
+                if (silentKind && lastPartial.isNotBlank() && !Coach.isNoise(lastPartial)) {
                     val guess = lastPartial
                     main.post { ok(listOf(guess)) }
                     return
@@ -433,12 +474,21 @@ class Listener(private val context: Context) {
             override fun onResults(results: Bundle?) {
                 listening = false
                 level = 0f
-                val heard = (results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.filter { it.isNotBlank() } ?: emptyList())
-                    .ifEmpty { if (lastPartial.isNotBlank()) listOf(lastPartial) else emptyList() }
+                val raw = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: arrayListOf()
+                val scores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
+                // Drop background noise: filler-only results, and very unsure one-word guesses.
+                val heard = raw.filterIndexed { i, h ->
+                    val conf = scores?.getOrNull(i) ?: -1f
+                    h.isNotBlank() && !Coach.isNoise(h) && !(conf in 0.001f..0.15f && h.trim().split(" ").size <= 1)
+                }.ifEmpty { if (lastPartial.isNotBlank() && !Coach.isNoise(lastPartial)) listOf(lastPartial) else emptyList() }
+                if (heard.isNotEmpty()) { noisy = false; partial = heard.first() }
                 main.post { if (heard.isEmpty()) fail(ListenFail.NoSpeech, message(ListenFail.NoSpeech)) else ok(heard) }
             }
             override fun onPartialResults(partialResults: Bundle?) {
-                partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull { it.isNotBlank() }?.let { lastPartial = it }
+                partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull { it.isNotBlank() }?.let {
+                    lastPartial = it
+                    if (!Coach.isNoise(it)) partial = it
+                }
             }
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
@@ -453,6 +503,7 @@ class Listener(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 400L)
+            putExtra(RecognizerIntent.EXTRA_CONFIDENCE_SCORES, true)
         }
         listening = true
         try {

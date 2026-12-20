@@ -249,26 +249,24 @@ fun OnboardingScreen(app: TalkTownState, onDone: () -> Unit) {
                 3 -> {
                     Kiko("How old are you?\nUna miaka mingapi?")
                     Spacer(Modifier.height(16.dp))
-                    listOf(
-                        Triple("🐣", "1 – 3 years", "Tiny Talkers"),
-                        Triple("🐥", "4 – 6 years", "Little Explorers"),
-                        Triple("🦅", "7 – 10 years", "Super Speakers"),
-                    ).forEachIndexed { i, (e, age, name) ->
-                        val sel = p.ageBand == i
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = 6.dp).shadow(4.dp, RoundedCornerShape(24.dp))
-                                .clip(RoundedCornerShape(24.dp)).background(if (sel) Palette.Sun else Color.White)
-                                .clickable { p.ageBand = i }.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(e, fontSize = 40.sp)
-                            Spacer(Modifier.width(14.dp))
-                            Column {
-                                Text(name, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink)
-                                Text(age, fontSize = 16.sp, color = Palette.Ink)
+                    (1..10).chunked(5).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            row.forEach { n ->
+                                val sel = p.age == n
+                                Box(
+                                    Modifier.padding(5.dp).size(60.dp).shadow(4.dp, CircleShape).clip(CircleShape)
+                                        .background(if (sel) Palette.Sun else Color.White)
+                                        .border(if (sel) 4.dp else 0.dp, Palette.Orange, CircleShape)
+                                        .clickable { p.setAge(n) },
+                                    contentAlignment = Alignment.Center,
+                                ) { Text("$n", fontSize = 28.sp, fontWeight = FontWeight.Black, color = Palette.Ink) }
                             }
                         }
                     }
+                    Text(
+                        when (p.ageBand) { 0 -> "🐣 Tiny Talkers"; 1 -> "🐥 Little Explorers"; else -> "🦅 Super Speakers" },
+                        fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink, modifier = Modifier.padding(top = 8.dp),
+                    )
                     Spacer(Modifier.height(20.dp))
                     FunButton("Next ▶", Palette.Grass, Modifier.fillMaxWidth()) { step = 4 }
                 }

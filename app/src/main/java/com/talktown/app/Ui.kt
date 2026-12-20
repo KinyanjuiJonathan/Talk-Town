@@ -367,8 +367,38 @@ fun TurnIndicator(app: TalkTownState, phase: Phase, lang: Lang) {
             Spacer(Modifier.height(6.dp))
             Text(if (en) "Your turn! I'm listening…" else "Zamu yako! Ninakusikiliza…",
                 fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Grass)
+            LiveCaption(app.listener.partial)
+            if (app.listener.noisy && app.listener.partial.isBlank()) {
+                Text(
+                    if (en) "🔇 It's a bit noisy. Move somewhere quieter or hold the phone closer."
+                    else "🔇 Kuna kelele kidogo. Nenda mahali patulivu au shika simu karibu zaidi.",
+                    fontSize = 14.sp, color = Palette.Orange, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp),
+                )
+            }
         }
-        Phase.Thinking -> Text("🤔 …", fontSize = 34.sp)
+        Phase.Thinking -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("🤔", fontSize = 34.sp)
+            LiveCaption(app.listener.partial)
+        }
         Phase.Idle -> {}
+    }
+}
+
+/** Shows the child's words as they speak, like typing. */
+@Composable
+fun LiveCaption(text: String) {
+    val blink = rememberInfiniteTransition(label = "caret")
+    val a by blink.animateFloat(1f, 0f, infiniteRepeatable(tween(500), RepeatMode.Reverse), label = "caretAlpha")
+    Row(
+        Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(Palette.Grape.copy(alpha = 0.10f)).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("💬 ", fontSize = 18.sp)
+        Text(
+            text.ifBlank { "…" }, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+            color = if (text.isBlank()) Palette.Ink.copy(alpha = 0.4f) else Palette.Ink, modifier = Modifier.weight(1f, fill = false),
+        )
+        Text("▌", fontSize = 20.sp, color = Palette.Grape, modifier = Modifier.alpha(a))
     }
 }

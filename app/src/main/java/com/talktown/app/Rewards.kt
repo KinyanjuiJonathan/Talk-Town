@@ -181,8 +181,9 @@ private fun ParentPanel(app: TalkTownState, go: (Screen) -> Unit) {
             OutlinedTextField(value = p.name, onValueChange = { p.name = it.take(20); p.saveProfile() }, label = { Text("Name") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
-            Text("Age group", fontWeight = FontWeight.Bold, color = Palette.Ink)
-            ChoiceRow(listOf("1–3", "4–6", "7–10"), p.ageBand) { p.ageBand = it; p.saveProfile() }
+            Text("Age (years)", fontWeight = FontWeight.Bold, color = Palette.Ink)
+            ChoiceRow((1..5).map { "$it" }, p.age - 1) { p.setAge(it + 1) }
+            ChoiceRow((6..10).map { "$it" }, p.age - 6) { p.setAge(it + 6) }
             Text("Learning focus", fontWeight = FontWeight.Bold, color = Palette.Ink)
             ChoiceRow(listOf("English", "Kiswahili"), p.focus) { p.focus = it; p.saveProfile() }
             Text("Which English", fontWeight = FontWeight.Bold, color = Palette.Ink)
@@ -205,6 +206,19 @@ private fun ParentPanel(app: TalkTownState, go: (Screen) -> Unit) {
         }
 
         VoicePicker(app)
+
+        WhiteCard(Modifier.fillMaxWidth()) {
+            SectionTitle("🧠 What Kiko remembers")
+            Text("Kiko uses these in conversations and in the tap-answers, so practice is about your child.",
+                fontSize = 14.sp, color = Palette.Ink)
+            Spacer(Modifier.height(6.dp))
+            Stat("Name", p.fact("name") ?: p.name.ifBlank { "—" })
+            Stat("Age", "${p.age}")
+            Stat("Favourite colour", p.fact("colour") ?: "—")
+            Stat("Favourite fruit", p.fact("fruit") ?: "—")
+            Stat("Last feeling", p.fact("feeling") ?: "—")
+            TextButton(onClick = { p.clearFacts() }) { Text("Forget these") }
+        }
 
         WhiteCard(Modifier.fillMaxWidth()) {
             SectionTitle("📴 Offline voices & listening")
