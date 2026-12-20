@@ -22,7 +22,7 @@ data class UpdateInfo(val versionCode: Int, val versionName: String, val notes: 
  * GitHub releases of the repository for a newer build, downloads it and hands it to Android's installer.
  */
 object Updater {
-    private const val LATEST = "https://api.github.com/repos/KinyanjuiJonathan/talk-town/releases/latest"
+    private const val LATEST = "https://api.github.com/repos/KinyanjuiJonathan/Talk-Town/releases/latest"
 
     fun isOnline(ctx: Context): Boolean = try {
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
