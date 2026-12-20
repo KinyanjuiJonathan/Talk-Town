@@ -191,7 +191,7 @@ private fun ParentPanel(app: TalkTownState, go: (Screen) -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Child can interrupt Kiko", fontWeight = FontWeight.Bold, color = Palette.Ink)
-                    Text("Kiko stops talking when your child starts. Turn off if Kiko keeps stopping by himself.",
+                    Text("Kiko stops talking when your child starts. On some phones this makes listening worse, so it starts switched off.",
                         fontSize = 13.sp, color = Palette.Ink)
                 }
                 Switch(checked = p.bargeIn, onCheckedChange = { p.bargeIn = it; p.saveProfile() })
@@ -230,6 +230,8 @@ private fun ParentPanel(app: TalkTownState, go: (Screen) -> Unit) {
                 fontSize = 14.sp, color = Palette.Ink)
             Spacer(Modifier.height(8.dp))
             FunButton("🛠️ Language setup", Palette.Grape, Modifier.fillMaxWidth(), fontSize = 17) { go(Screen.Setup) }
+            Spacer(Modifier.height(8.dp))
+            FunButton("🎙️ Mic test", Palette.Teal, Modifier.fillMaxWidth(), fontSize = 17) { go(Screen.MicTest) }
             TextButton(onClick = { open(Intent("com.android.settings.TTS_SETTINGS")) }) { Text("Open text-to-speech settings") }
         }
 

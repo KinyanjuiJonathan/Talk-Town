@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Screen { Onboarding, Town, WordHouse, TalkCafe, SayIt, Quiz, Stories, Games, Memory, Bubbles, Spell, KikoSays, Stickers, Parent, Setup }
+enum class Screen { Onboarding, Town, WordHouse, TalkCafe, SayIt, Quiz, Stories, Games, Memory, Bubbles, Spell, KikoSays, Stickers, Parent, Setup, MicTest }
 
 @Composable
 fun TalkTownApp(app: TalkTownState) {
@@ -99,6 +99,7 @@ fun TalkTownApp(app: TalkTownState) {
             Screen.KikoSays -> KikoSaysGame(app, back)
             Screen.Stickers -> StickerAlbumScreen(app, back)
             Screen.Parent -> ParentCornerScreen(app, back, go)
+            Screen.MicTest -> MicTestScreen(app, back)
             Screen.Setup -> SetupScreen(app) {
                 app.listener.refreshOffline(listOf("en-GB", "en-US", "sw-KE"))
                 back()

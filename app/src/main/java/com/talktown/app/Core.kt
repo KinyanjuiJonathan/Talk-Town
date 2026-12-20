@@ -13,7 +13,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.content.ComponentName
 import android.speech.RecognitionListener
+import android.speech.RecognitionService
 import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
@@ -116,7 +118,7 @@ class Progress(context: Context) {
         set(v) { AppLang.lang = if (v == 1) Lang.SW else Lang.EN }
     var speechRate by mutableFloatStateOf(p.getFloat("rate", 0.95f))
     /** Let the child talk over Kiko to answer. */
-    var bargeIn by mutableStateOf(p.getBoolean("bargeIn", true))
+    var bargeIn by mutableStateOf(p.getBoolean("bargeIn2", false))
     var accent: Int
         get() = AccentPref.mode
         set(v) { AccentPref.mode = v }
@@ -188,7 +190,7 @@ class Progress(context: Context) {
         p.edit().putBoolean("onboarded", onboarded).putBoolean("setupDone", setupDone)
             .putString("name", name).putString("avatar", avatar)
             .putInt("age", ageBand).putInt("focus", focus).putFloat("rate", speechRate)
-            .putBoolean("bargeIn", bargeIn).putInt("accent", accent).apply()
+            .putBoolean("bargeIn2", bargeIn).putInt("accent", accent).apply()
     }
 
     fun addStars(n: Int) {
@@ -231,7 +233,7 @@ class Progress(context: Context) {
     fun resetAll() {
         p.edit().clear().apply()
         onboarded = false; setupDone = false; name = ""; avatar = "🦁"; ageBand = 1; focus = 0; speechRate = 0.95f
-        bargeIn = true; accent = 0; age = 5; facts = emptyMap()
+        bargeIn = false; accent = 0; age = 5; facts = emptyMap()
         stars = 0; streak = 0; learned = emptySet(); quizzes = 0; quizPercentTotal = 0
         talks = 0; storiesRead = 0; gamesPlayed = 0; giftDay = ""; lastDay = ""
     }
@@ -411,6 +413,39 @@ class Listener(private val context: Context) {
     var offline by mutableStateOf<Map<String, OfflineState>>(emptyMap())
         private set
     private var recognizer: SpeechRecognizer? = null
+    private val prefs = context.getSharedPreferences("talktown", Context.MODE_PRIVATE)
+
+    /** Step-by-step record of what the speech service did (shown in the Mic test). */
+    var log by mutableStateOf<List<String>>(emptyList())
+        private set
+    private fun note(line: String) { log = (log + line).takeLast(40) }
+    fun clearLog() { log = emptyList() }
+
+    /** Speech services installed on this phone: component and display name. */
+    fun services(): List<Pair<ComponentName, String>> = try {
+        val pm = context.packageManager
+        pm.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0).map {
+            ComponentName(it.serviceInfo.packageName, it.serviceInfo.name) to
+                "${it.loadLabel(pm)} (${it.serviceInfo.packageName})"
+        }
+    } catch (e: Exception) { emptyList() }
+
+    /** Service chosen by the grown-up (flattened component), or null for automatic. */
+    var chosenService by mutableStateOf(prefs.getString("recService", null))
+        private set
+    fun chooseService(c: ComponentName?) {
+        chosenService = c?.flattenToString()
+        prefs.edit().apply { if (c == null) remove("recService") else putString("recService", c.flattenToString()) }.apply()
+    }
+
+    /** The service that will be used: the chosen one, else Google's (the one other apps use), else the phone default. */
+    fun activeService(): ComponentName? {
+        val all = services().map { it.first }
+        chosenService?.let { want -> all.firstOrNull { it.flattenToString() == want }?.let { return it } }
+        for (pkg in listOf("com.google.android.googlequicksearchbox", "com.google.android.tts", "com.google.android.as"))
+            all.firstOrNull { it.packageName == pkg }?.let { return it }
+        return null
+    }
 
     fun listen(lang: Lang, ok: (List<String>) -> Unit, fail: (ListenFail, String) -> Unit) {
         if (!available) {
@@ -419,14 +454,18 @@ class Listener(private val context: Context) {
         }
         val state = offline[lang.tag]
         val online = Updater.isOnline(context)
-        // Use the offline pack when it is installed (or when there is no internet); otherwise use online listening.
-        val preferOffline = state == OfflineState.Installed || !online
+        // Online listening is the most accurate (especially for children), so use it whenever there is internet.
+        val preferOffline = !online
+        note("Start ${lang.tag} • ${if (online) "online" else "offline"} • pack: ${state ?: "?"} • service: ${activeService()?.packageName ?: "phone default"}")
         start(lang, preferOffline, retried = false, ok = ok, fail = fail)
     }
 
     private fun start(lang: Lang, preferOffline: Boolean, retried: Boolean, ok: (List<String>) -> Unit, fail: (ListenFail, String) -> Unit) {
         stop()
-        val r = try { SpeechRecognizer.createSpeechRecognizer(context) } catch (e: Exception) { null }
+        val r = try {
+            val svc = activeService()
+            if (svc != null) SpeechRecognizer.createSpeechRecognizer(context, svc) else SpeechRecognizer.createSpeechRecognizer(context)
+        } catch (e: Exception) { note("Could not create recogniser: ${e.message}"); null }
         if (r == null) { fail(ListenFail.Other, "Oops! Let's try that again."); return }
         recognizer = r
         var lastPartial = ""
@@ -434,18 +473,19 @@ class Listener(private val context: Context) {
         var frames = 0
         partial = ""
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) { listening = true }
-            override fun onBeginningOfSpeech() {}
+            override fun onReadyForSpeech(params: Bundle?) { listening = true; note("Mic open") }
+            override fun onBeginningOfSpeech() { note("Voice detected") }
             override fun onRmsChanged(rmsdB: Float) {
                 level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
                 frames++
                 if (rmsdB > 6f) loudFrames++
             }
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() { level = 0f }
+            override fun onEndOfSpeech() { level = 0f; note("Voice ended") }
             override fun onError(error: Int) {
                 listening = false
                 level = 0f
+                note("Error $error (${errorName(error)}) • loud frames $loudFrames/$frames • partial \"$lastPartial\"")
                 val languageProblem = error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
                     error == SpeechRecognizer.ERROR_SERVER || error == 12 || error == 13
                 if (languageProblem && !retried) {
@@ -476,11 +516,9 @@ class Listener(private val context: Context) {
                 level = 0f
                 val raw = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: arrayListOf()
                 val scores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
-                // Drop background noise: filler-only results, and very unsure one-word guesses.
-                val heard = raw.filterIndexed { i, h ->
-                    val conf = scores?.getOrNull(i) ?: -1f
-                    h.isNotBlank() && !Coach.isNoise(h) && !(conf in 0.001f..0.15f && h.trim().split(" ").size <= 1)
-                }.ifEmpty { if (lastPartial.isNotBlank() && !Coach.isNoise(lastPartial)) listOf(lastPartial) else emptyList() }
+                note("Result: " + raw.mapIndexed { i, h -> "\"$h\"" + (scores?.getOrNull(i)?.let { " %.2f".format(it) } ?: "") }.joinToString(", ").ifEmpty { "(empty)" })
+                // Drop background noise: results that are only filler sounds.
+                val heard = raw.filter { h -> h.isNotBlank() && !Coach.isNoise(h) }.ifEmpty { if (lastPartial.isNotBlank() && !Coach.isNoise(lastPartial)) listOf(lastPartial) else emptyList() }
                 if (heard.isNotEmpty()) { noisy = false; partial = heard.first() }
                 main.post { if (heard.isEmpty()) fail(ListenFail.NoSpeech, message(ListenFail.NoSpeech)) else ok(heard) }
             }
@@ -500,9 +538,9 @@ class Listener(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             // Children pause and speak slowly: wait longer before deciding they have finished.
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 400L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             putExtra(RecognizerIntent.EXTRA_CONFIDENCE_SCORES, true)
         }
         listening = true
@@ -519,6 +557,13 @@ class Listener(private val context: Context) {
         recognizer = null
         listening = false
         level = 0f
+    }
+
+    private fun errorName(e: Int) = when (e) {
+        1 -> "network timeout"; 2 -> "network"; 3 -> "audio / mic busy"; 4 -> "server"; 5 -> "client"
+        6 -> "no speech heard"; 7 -> "no match"; 8 -> "recogniser busy"; 9 -> "no mic permission"
+        10 -> "too many requests"; 11 -> "server disconnected"; 12 -> "language not supported"
+        13 -> "language pack not downloaded"; else -> "unknown"
     }
 
     fun message(kind: ListenFail): String = when (kind) {
@@ -721,7 +766,7 @@ class Talker(private val app: TalkTownState) {
                 handedOver = true
                 val micWasOpen = app.interrupt.active
                 app.interrupt.stop()
-                if (listen) listenLoop(g, lang, onHeard, onSilence, onFail, if (micWasOpen) 250L else 120L, 0, 0)
+                if (listen) listenLoop(g, lang, onHeard, onSilence, onFail, if (micWasOpen) 500L else 80L, 0, 0)
                 else { phase = Phase.Idle; onSpoken() }
             }
         }
