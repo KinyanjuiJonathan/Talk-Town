@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        app.interrupt.stop()
         app.listener.stop()
         app.speaker.stop()
     }
@@ -54,11 +55,19 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Screen { Onboarding, Town, WordHouse, TalkCafe, SayIt, Quiz, Stories, Games, Memory, Bubbles, Spell, KikoSays, Stickers, Parent }
+enum class Screen { Onboarding, Town, WordHouse, TalkCafe, SayIt, Quiz, Stories, Games, Memory, Bubbles, Spell, KikoSays, Stickers, Parent, Setup }
 
 @Composable
 fun TalkTownApp(app: TalkTownState) {
-    var stack by remember { mutableStateOf(listOf(if (app.progress.onboarded) Screen.Town else Screen.Onboarding)) }
+    var stack by remember {
+        mutableStateOf(
+            when {
+                !app.progress.onboarded -> listOf(Screen.Onboarding)
+                !app.progress.setupDone -> listOf(Screen.Town, Screen.Setup)
+                else -> listOf(Screen.Town)
+            }
+        )
+    }
     val go: (Screen) -> Unit = { s -> app.speaker.stop(); stack = stack + s }
     val back: () -> Unit = {
         app.speaker.stop(); app.listener.stop()
@@ -68,13 +77,14 @@ fun TalkTownApp(app: TalkTownState) {
 
     LaunchedEffect(Unit) {
         app.progress.registerVisit()
+        app.listener.refreshOffline(listOf("en-GB", "en-US", "sw-KE"))
         delay(1500)
         app.update = Updater.check(app.context)
     }
 
     Box(Modifier.fillMaxSize().background(Palette.Sky).systemBarsPadding()) {
         when (stack.last()) {
-            Screen.Onboarding -> OnboardingScreen(app) { stack = listOf(Screen.Town) }
+            Screen.Onboarding -> OnboardingScreen(app) { stack = listOf(Screen.Town, Screen.Setup) }
             Screen.Town -> TownScreen(app, go)
             Screen.WordHouse -> WordHouseScreen(app, back)
             Screen.TalkCafe -> TalkCafeScreen(app, back)
@@ -87,7 +97,11 @@ fun TalkTownApp(app: TalkTownState) {
             Screen.Spell -> SpellGame(app, back)
             Screen.KikoSays -> KikoSaysGame(app, back)
             Screen.Stickers -> StickerAlbumScreen(app, back)
-            Screen.Parent -> ParentCornerScreen(app, back)
+            Screen.Parent -> ParentCornerScreen(app, back, go)
+            Screen.Setup -> SetupScreen(app) {
+                app.listener.refreshOffline(listOf("en-GB", "en-US", "sw-KE"))
+                back()
+            }
         }
         UpdateDialog(app)
     }
@@ -260,13 +274,34 @@ fun OnboardingScreen(app: TalkTownState, onDone: () -> Unit) {
                 else -> {
                     Kiko("What shall we learn?\nTujifunze nini?")
                     Spacer(Modifier.height(16.dp))
-                    listOf("🇬🇧 British English", "🇰🇪 Kiswahili", "🇬🇧🇰🇪 Both! / Zote mbili!").forEachIndexed { i, label ->
+                    listOf("🗣️ English", "🇰🇪 Kiswahili", "🌍 Both! / Zote mbili!").forEachIndexed { i, label ->
                         val sel = p.focus == i
                         Box(
                             Modifier.fillMaxWidth().padding(vertical = 6.dp).shadow(4.dp, RoundedCornerShape(24.dp))
                                 .clip(RoundedCornerShape(24.dp)).background(if (sel) Palette.Sun else Color.White)
                                 .clickable { p.focus = i }.padding(18.dp),
                         ) { Text(label, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink) }
+                    }
+                    if (p.focus != 1) {
+                        Spacer(Modifier.height(14.dp))
+                        Text("Which English? • Kiingereza kipi?", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink)
+                        Spacer(Modifier.height(6.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("🇬🇧 British", "🇺🇸 American", "🇬🇧🇺🇸 Both").forEachIndexed { i, label ->
+                                val sel = p.accent == i
+                                Box(
+                                    Modifier.weight(1f).shadow(4.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp))
+                                        .background(if (sel) Palette.Sun else Color.White)
+                                        .clickable {
+                                            p.accent = i
+                                            if (i == 1) app.speaker.speak("Hi! This is American English.", Lang.EN, us = true)
+                                            else app.speaker.speak("Hello! This is British English.", Lang.EN, us = false)
+                                        }
+                                        .padding(vertical = 14.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) { Text(label, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink, textAlign = TextAlign.Center) }
+                            }
+                        }
                     }
                     Spacer(Modifier.height(20.dp))
                     FunButton("Open Talk Town! 🏘️", Palette.Berry, Modifier.fillMaxWidth()) {

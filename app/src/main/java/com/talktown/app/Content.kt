@@ -28,7 +28,7 @@ object Talks {
             t("What's your favourite colour?", EN_COLOURS, "My favourite colour is blue.", "My favourite colour is Tuesday.;I am sleeping."),
         )),
         Chat("🍌", "At the Market", Lang.EN, listOf(
-            t("Good morning! What would you like to buy?", "please;like;want;some;banana;bananas;mango;mangoes;orange;oranges;apple;apples;pineapple", "I would like some bananas, please.", "I would like a cloud.;Goodnight."),
+            t("Good morning! What would you like to buy?", "please;like;want;some;banana;bananas;mango;mangoes;orange;oranges;apple;apples;pineapple;cookie;cookies;biscuit;biscuits", "I would like some bananas, please.", "I would like a cloud.;Goodnight."),
             t("Lovely! How many would you like?", EN_NUMBERS, "Three, please.", "Purple.;I am a monkey."),
             t("Here you are! What do we say?", "thank you;thanks;thank", "Thank you very much!", "Go away!;I want more!"),
             t("Goodbye! Have a lovely day!", "bye;goodbye;you too;see you;thank you", "Goodbye! You too!", "Good morning!;I am hungry."),
@@ -41,17 +41,17 @@ object Talks {
         )),
         Chat("😊", "How Do You Feel?", Lang.EN, listOf(
             t("Hello! How are you feeling today?", "happy;sad;tired;good;fine;excited;angry;great;well;okay", "I feel happy today!", "I feel like a banana.;Tuesday."),
-            t("What makes you happy?", "play;playing;family;friends;mum;dad;ice cream;games;stories;singing;dancing", "Playing with my friends makes me happy.", "A table makes me happy.;No."),
+            t("What makes you happy?", "play;playing;family;friends;mum;mom;dad;ice cream;games;stories;singing;dancing", "Playing with my friends makes me happy.", "A table makes me happy.;No."),
             t("If a friend is sad, what can you do?", "help;hug;share;play;talk;kind;smile;cuddle", "I can give them a hug and play with them.", "I can laugh at them.;I can run away."),
         )),
         Chat("👨‍👩‍👧", "My Family", Lang.EN, listOf(
-            t("Tell me about your family. Who lives with you?", "mum;dad;sister;brother;grandma;grandad;baby;family;mother;father;aunt;uncle", "I live with my mum, dad and sister.", "I live with a crocodile.;It is Monday."),
+            t("Tell me about your family. Who lives with you?", "mum;mom;dad;sister;brother;grandma;grandad;grandpa;baby;family;mother;father;aunt;uncle", "I live with my mum, dad and sister.", "I live with a crocodile.;It is Monday."),
             t("Have you got a brother or a sister?", "yes;no;brother;sister;brothers;sisters", "Yes, I have got a little brother.", "Yes, I have got a lorry.;Orange."),
             t("What do you like to do with your family?", "play;eat;cook;read;walk;sing;watch;go;visit;dance", "I like to cook with my family.", "I like to be cross.;Fish."),
         )),
         Chat("🌦️", "The Weather", Lang.EN, listOf(
             t("Look outside! What's the weather like?", "sunny;sun;rain;raining;rainy;cloudy;windy;hot;cold;warm", "It is sunny and warm.", "It is a sandwich.;I am five."),
-            t("What do you wear when it is raining?", "coat;umbrella;wellies;boots;raincoat;jacket", "I wear my coat and wellies.", "I wear my swimming costume.;Nothing."),
+            t("What do you wear when it is raining?", "coat;umbrella;wellies;boots;rain boots;raincoat;jacket", "I wear my coat and wellies.", "I wear my swimming costume.;Nothing."),
             t("What do you like to do on a sunny day?", "play;swim;run;park;beach;outside;picnic;football", "I like to play in the park.", "I like to sleep in the fridge.;Rain."),
         )),
 

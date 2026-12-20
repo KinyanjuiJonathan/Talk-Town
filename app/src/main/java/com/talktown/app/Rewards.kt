@@ -99,12 +99,12 @@ private fun Sticker(app: TalkTownState, emoji: String, sw: String, open: Boolean
 // ================================================================ Grown-ups' Corner
 
 @Composable
-fun ParentCornerScreen(app: TalkTownState, back: () -> Unit) {
+fun ParentCornerScreen(app: TalkTownState, back: () -> Unit, go: (Screen) -> Unit) {
     var unlocked by remember { mutableStateOf(false) }
     SkyBackground(top = Color(0xFFCBD5E1), bottom = Color(0xFFF1F5F9)) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader("Grown-ups' Corner", "🔒", back)
-            if (!unlocked) ParentGate { unlocked = true } else ParentPanel(app)
+            if (!unlocked) ParentGate { unlocked = true } else ParentPanel(app, go)
         }
     }
 }
@@ -136,7 +136,7 @@ private fun ParentGate(onPass: () -> Unit) {
 }
 
 @Composable
-private fun ParentPanel(app: TalkTownState) {
+private fun ParentPanel(app: TalkTownState, go: (Screen) -> Unit) {
     val p = app.progress
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -185,6 +185,16 @@ private fun ParentPanel(app: TalkTownState) {
             ChoiceRow(listOf("1–3", "4–6", "7–10"), p.ageBand) { p.ageBand = it; p.saveProfile() }
             Text("Learning focus", fontWeight = FontWeight.Bold, color = Palette.Ink)
             ChoiceRow(listOf("English", "Kiswahili", "Both"), p.focus) { p.focus = it; p.saveProfile() }
+            Text("Which English", fontWeight = FontWeight.Bold, color = Palette.Ink)
+            ChoiceRow(listOf("🇬🇧 British", "🇺🇸 American", "Both"), p.accent) { p.accent = it; p.saveProfile() }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Child can interrupt Kiko", fontWeight = FontWeight.Bold, color = Palette.Ink)
+                    Text("Kiko stops talking when your child starts. Turn off if Kiko keeps stopping by himself.",
+                        fontSize = 13.sp, color = Palette.Ink)
+                }
+                Switch(checked = p.bargeIn, onCheckedChange = { p.bargeIn = it; p.saveProfile() })
+            }
             Text("Voice speed: ${"%.1f".format(p.speechRate)}×", fontWeight = FontWeight.Bold, color = Palette.Ink)
             Slider(value = p.speechRate, onValueChange = { p.speechRate = it; app.speaker.rate = it }, valueRange = 0.5f..1.3f,
                 onValueChangeFinished = { p.saveProfile() })
@@ -197,25 +207,13 @@ private fun ParentPanel(app: TalkTownState) {
         WhiteCard(Modifier.fillMaxWidth()) {
             SectionTitle("📴 Offline voices & listening")
             Stat("British English voice", if (app.speaker.englishOk) "✅ Ready" else "⚠️ Not installed")
+            Stat("American English voice", if (app.speaker.americanOk) "✅ Ready" else "⚠️ Not installed")
             Stat("Kiswahili voice", if (app.speaker.swahiliOk) "✅ Ready" else "⚠️ Not installed")
             Stat("Listening (microphone)", if (app.listener.available) "✅ Available" else "⚠️ Not available")
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Talk Town never needs the internet. For the best offline experience, install these once while connected:\n" +
-                    "• Voices: Settings → Text-to-speech → Speech Services by Google → Install voice data → English (United Kingdom) and Swahili.\n" +
-                    "• Listening: in the Google app or Settings → Voice input → Offline speech recognition → download English (UK) and Swahili.\n" +
-                    "If a language isn't downloaded, Talk Town switches to tap-the-answer mode so your child can keep playing.",
-                fontSize = 14.sp, color = Palette.Ink,
-            )
+            Text("Language setup downloads the voices and offline listening packs for you (internet needed once).",
+                fontSize = 14.sp, color = Palette.Ink)
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FunButton("🔊 Voice data", Palette.Grape, Modifier.weight(1f), fontSize = 15) {
-                    open(Intent("android.speech.tts.engine.INSTALL_TTS_DATA"))
-                }
-                FunButton("🎤 Voice input", Palette.Grape, Modifier.weight(1f), fontSize = 15) {
-                    open(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
-                }
-            }
+            FunButton("🛠️ Language setup", Palette.Grape, Modifier.fillMaxWidth(), fontSize = 17) { go(Screen.Setup) }
             TextButton(onClick = { open(Intent("com.android.settings.TTS_SETTINGS")) }) { Text("Open text-to-speech settings") }
         }
 

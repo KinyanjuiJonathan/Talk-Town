@@ -200,10 +200,10 @@ fun StarsEarned(n: Int, max: Int = 3, size: Int = 36) {
 }
 
 @Composable
-fun SpeakChip(app: TalkTownState, text: String, lang: Lang, label: String = "🔊") {
+fun SpeakChip(app: TalkTownState, text: String, lang: Lang, label: String = "🔊", us: Boolean? = null) {
     Box(
         Modifier.size(46.dp).clip(CircleShape).background(Palette.Sea.copy(alpha = 0.15f))
-            .clickable { app.say(text, lang) },
+            .clickable { app.speaker.speak(text, lang, us = us) },
         contentAlignment = Alignment.Center,
     ) { Text(label, fontSize = 22.sp) }
 }
@@ -222,7 +222,8 @@ fun MicButton(
     val failCb by rememberUpdatedState(onFail)
     val start = {
         app.speaker.stop()
-        app.listener.listen(lang, { heardCb(it) }, { failCb(it) })
+        app.interrupt.stop()
+        app.listener.listen(lang, { heardCb(it) }, { _, m -> failCb(m) })
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) start() else failCb("Ask a grown-up to allow the microphone so I can hear you!")
@@ -255,13 +256,13 @@ fun MicButton(
 
 /** Say a word or sentence out loud and get stars for it. */
 @Composable
-fun SayPractice(app: TalkTownState, target: String, lang: Lang, onScored: (Int) -> Unit) {
+fun SayPractice(app: TalkTownState, target: String, lang: Lang, alternatives: List<String> = emptyList(), onScored: (Int) -> Unit) {
     var feedback by remember(target, lang) { mutableStateOf<String?>(null) }
     var stars by remember(target, lang) { mutableIntStateOf(0) }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         if (app.listener.available) {
             MicButton(app, lang, onHeard = { heard ->
-                val score = Grader.bestScore(heard, target)
+                val score = Grader.bestScore(heard, listOf(target) + alternatives)
                 val st = Grader.stars(score, app.progress.ageBand)
                 stars = st
                 val p = if (st == 3) Grader.praise(lang) else Grader.tryAgain(lang)
@@ -338,5 +339,36 @@ fun OptionTile(text: String, state: Int, big: Boolean, modifier: Modifier = Modi
         contentAlignment = Alignment.Center,
     ) {
         Text(text, fontSize = if (big) 44.sp else 21.sp, fontWeight = FontWeight.Bold, color = fg, textAlign = TextAlign.Center)
+    }
+}
+
+/** Shows whose turn it is in a hands-free conversation. */
+@Composable
+fun TurnIndicator(app: TalkTownState, phase: Phase, lang: Lang) {
+    val en = lang == Lang.EN
+    val pulse = rememberInfiniteTransition(label = "turn")
+    val s by pulse.animateFloat(1f, 1.18f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "turnScale")
+    when (phase) {
+        Phase.Talking -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("🦜", fontSize = 40.sp, modifier = Modifier.graphicsLayer { scaleX = s; scaleY = s })
+            Spacer(Modifier.width(10.dp))
+            Text(
+                if (en) "Kiko is talking…\nYou can answer any time!" else "Kiko anaongea…\nUnaweza kujibu wakati wowote!",
+                fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.Ink,
+            )
+        }
+        Phase.Listening -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val scale = s + app.listener.level * 0.25f
+            Box(
+                Modifier.size(84.dp).graphicsLayer { scaleX = scale; scaleY = scale }
+                    .shadow(8.dp, CircleShape).clip(CircleShape).background(Palette.Grass).border(4.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Text("👂", fontSize = 38.sp) }
+            Spacer(Modifier.height(6.dp))
+            Text(if (en) "Your turn! I'm listening…" else "Zamu yako! Ninakusikiliza…",
+                fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Grass)
+        }
+        Phase.Thinking -> Text("🤔 …", fontSize = 34.sp)
+        Phase.Idle -> {}
     }
 }

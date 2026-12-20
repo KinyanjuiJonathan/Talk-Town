@@ -1,5 +1,8 @@
 package com.talktown.app
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -9,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -66,13 +70,16 @@ fun WordHouseScreen(app: TalkTownState, back: () -> Unit) {
                     val learned = w.id in app.progress.learned
                     Row(
                         Modifier.fillMaxWidth().shadow(4.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp))
-                            .background(Color.White).clickable { open = w; app.say(w.en, Lang.EN) }.padding(12.dp),
+                            .background(Color.White).clickable { open = w; app.say(w.text(Lang.EN), Lang.EN) }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(w.emoji, fontSize = 40.sp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(w.en, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink)
+                            Text(
+                                if (AccentPref.both && w.hasUs) "${w.en} / ${w.us}" else w.text(Lang.EN),
+                                fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink,
+                            )
                             Text(w.sw, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Palette.Grape)
                         }
                         if (learned) Text("✅", fontSize = 22.sp)
@@ -104,7 +111,8 @@ fun WordDetail(app: TalkTownState, w: Word, onClose: () -> Unit) {
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { RoundIconButton("✖️", Color.White, onClose, 44.dp) }
             Text(w.emoji, fontSize = 96.sp)
-            WordLine(app, "🇬🇧", w.en, Lang.EN)
+            if (AccentPref.mode != 1) WordLine(app, "🇬🇧", w.en, Lang.EN, us = false)
+            if (AccentPref.mode != 0) WordLine(app, "🇺🇸", w.us, Lang.EN, us = true)
             WordLine(app, "🇰🇪", w.sw, Lang.SW)
             Spacer(Modifier.height(10.dp))
             WhiteCard(Modifier.fillMaxWidth()) {
@@ -116,7 +124,7 @@ fun WordDetail(app: TalkTownState, w: Word, onClose: () -> Unit) {
                 ExampleLine(app, w.exSw, Lang.SW)
                 if (w.note.isNotBlank()) {
                     Spacer(Modifier.height(10.dp))
-                    Text("🇬🇧 British English tip", fontWeight = FontWeight.ExtraBold, color = Palette.Orange)
+                    Text("🇬🇧🇺🇸 English tip", fontWeight = FontWeight.ExtraBold, color = Palette.Orange)
                     Text(w.note, fontSize = 16.sp, color = Palette.Ink)
                 }
             }
@@ -125,7 +133,7 @@ fun WordDetail(app: TalkTownState, w: Word, onClose: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             LangToggle(practiseLang) { practiseLang = it }
             Spacer(Modifier.height(10.dp))
-            SayPractice(app, w.text(practiseLang), practiseLang) { st ->
+            SayPractice(app, w.text(practiseLang), practiseLang, w.answers(practiseLang)) { st ->
                 if (st > awarded) { app.progress.addStars(st - awarded); awarded = st }
                 if (st >= 2) app.progress.learn(w.id)
             }
@@ -135,11 +143,11 @@ fun WordDetail(app: TalkTownState, w: Word, onClose: () -> Unit) {
 }
 
 @Composable
-private fun WordLine(app: TalkTownState, flag: String, text: String, lang: Lang) {
+private fun WordLine(app: TalkTownState, flag: String, text: String, lang: Lang, us: Boolean? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
         Text("$flag  $text", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink)
         Spacer(Modifier.width(10.dp))
-        SpeakChip(app, text, lang)
+        SpeakChip(app, text, lang, us = us)
     }
 }
 
@@ -196,60 +204,166 @@ fun TalkCafeScreen(app: TalkTownState, back: () -> Unit) {
 
 private data class Bubble(val fromKiko: Boolean, val text: String, val stars: Int = 0)
 
-@Composable
-private fun ChatRoom(app: TalkTownState, chat: Chat, onExit: () -> Unit) {
+/** Runs one Talk Café chat as a real back-and-forth: no buttons needed to keep it going. */
+private class ChatController(val app: TalkTownState, val chat: Chat) {
     val lang = chat.lang
-    val bubbles = remember(chat) { mutableStateListOf<Bubble>() }
-    var turnIdx by remember(chat) { mutableIntStateOf(0) }
-    var best by remember(chat) { mutableIntStateOf(0) }
-    var showResult by remember(chat) { mutableStateOf(false) }
-    var total by remember(chat) { mutableIntStateOf(0) }
-    var tapMode by remember(chat) { mutableStateOf(!app.listener.available || app.progress.ageBand == 0) }
-    var note by remember(chat) { mutableStateOf<String?>(null) }
-    val listState = rememberLazyListState()
-    val cel = rememberCelebration()
-    val done = turnIdx >= chat.turns.size
-    val turn = if (done) null else chat.turns[turnIdx]
-    val choices = remember(chat, turnIdx) { turn?.let { (it.wrong + it.model).shuffled() } ?: emptyList() }
     val en = lang == Lang.EN
+    val talker = Talker(app)
+    val bubbles = mutableStateListOf<Bubble>()
+    var turnIdx by mutableIntStateOf(0)
+    var total by mutableIntStateOf(0)
+    var tapMode by mutableStateOf(false)
+    var paused by mutableStateOf(false)
+    var finished by mutableStateOf(false)
+    var note by mutableStateOf<String?>(null)
+    var onFinish: () -> Unit = {}
+    private var started = false
+    private var best = 0
+    private var attempts = 0
+    private var silences = 0
 
-    LaunchedEffect(chat, turnIdx) {
-        delay(350)
-        if (turn != null) {
-            bubbles.add(Bubble(true, turn.ask))
-            app.say(turn.ask, lang)
-        } else {
-            val msg = if (en) "What a brilliant chat! You earned $total stars. 🎉" else "Mazungumzo mazuri sana! Umepata nyota $total. 🎉"
-            bubbles.add(Bubble(true, msg))
-            app.say(msg, lang)
-            app.progress.recordTalk()
-            cel.fire()
-        }
+    val turn: Turn? get() = chat.turns.getOrNull(turnIdx)
+
+    fun start() {
+        if (started) return
+        started = true
+        askCurrent()
     }
-    LaunchedEffect(bubbles.size) { if (bubbles.isNotEmpty()) listState.animateScrollToItem(bubbles.size - 1) }
 
-    fun answered(said: String, st: Int) {
+    private fun kiko(text: String, listen: Boolean, after: () -> Unit = {}) {
+        bubbles.add(Bubble(true, text))
+        talker.say(text, lang, listen && !tapMode && !paused,
+            onHeard = { heard(it) }, onFail = { f, m -> failed(f, m) }, onSpoken = after)
+    }
+
+    private fun askCurrent() {
+        val t = turn ?: return finish()
+        best = 0; attempts = 0; silences = 0; note = null
+        kiko(t.ask, listen = true)
+    }
+
+    private fun heard(h: List<String>) {
         val t = turn ?: return
-        bubbles.add(Bubble(false, said, st))
-        best = maxOf(best, st)
-        if (st > 0) showResult = true
-        val reply = when {
-            st == 3 -> Grader.praise(lang)
-            st == 0 -> if (en) "Hmm, that doesn't quite fit. Try again!" else "Hmm, hilo halifai. Jaribu tena!"
-            else -> (if (en) "${Grader.tryAgain(lang)} You can say: " else "${Grader.tryAgain(lang)} Unaweza kusema: ") + "\"${t.model}\""
+        silences = 0
+        attempts++
+        val st = when {
+            Grader.containsKeyword(h, t.keywords) -> 3
+            Grader.bestScore(h, t.model) >= 0.6f -> 2
+            else -> 1
         }
-        bubbles.add(Bubble(true, reply))
-        app.say(reply, lang)
+        bubbles.add(Bubble(false, h.first(), st))
+        best = maxOf(best, st)
+        when {
+            st == 3 -> kiko(Grader.praise(lang), false) { advance() }
+            st == 2 -> kiko("${Grader.praise(lang)} " + (if (en) "You can also say: " else "Unaweza pia kusema: ") + "\"${t.model}\"", false) { advance() }
+            attempts < 2 -> kiko("${Grader.tryAgain(lang)} " + (if (en) "Try saying: " else "Jaribu kusema: ") + "\"${t.model}\"", true)
+            else -> kiko((if (en) "Good effort! We say: " else "Jitihada nzuri! Tunasema: ") + "\"${t.model}\"", false) { advance() }
+        }
     }
 
-    fun next() {
+    fun tapped(choice: String) {
+        val t = turn ?: return
+        talker.cancel()
+        if (choice == t.model) {
+            bubbles.add(Bubble(false, choice, 3))
+            best = 3
+            kiko(Grader.praise(lang), false) { advance() }
+        } else {
+            bubbles.add(Bubble(false, choice, 0))
+            kiko(if (en) "Hmm, that doesn't quite fit. Try again!" else "Hmm, hilo halifai. Jaribu tena!", false)
+        }
+    }
+
+    private fun failed(f: ListenFail, msg: String) {
+        when (f) {
+            ListenFail.NoSpeech -> {
+                silences++
+                if (silences == 1) kiko((if (en) "I'm listening! " else "Ninakusikiliza! ") + (turn?.ask ?: ""), true)
+                else {
+                    paused = true
+                    note = if (en) "Kiko is waiting for you. Tap the microphone when you're ready!" else "Kiko anakusubiri. Gusa maikrofoni ukiwa tayari!"
+                }
+            }
+            ListenFail.NoLanguage, ListenFail.NoPermission -> {
+                tapMode = true
+                note = msg
+                kiko(if (en) "Let's tap the answers instead!" else "Tugusa majibu badala yake!", false)
+            }
+            ListenFail.Other -> { paused = true; note = msg }
+        }
+    }
+
+    /** Child's turn again (after a pause, or when switching from tapping to talking). */
+    fun resume() {
+        paused = false
+        note = null
+        silences = 0
+        if (turn == null) return
+        talker.listen(lang, { heard(it) }, { f, m -> failed(f, m) })
+    }
+
+    fun pause() {
+        talker.cancel()
+        paused = true
+        note = null
+    }
+
+    fun help() {
+        val t = turn ?: return
+        note = (if (en) "💡 Try: " else "💡 Jaribu: ") + t.model
+        talker.say(t.model, lang, !tapMode && !paused, onHeard = { heard(it) }, onFail = { f, m -> failed(f, m) })
+    }
+
+    fun repeatQuestion() {
+        val t = turn ?: return
+        paused = false
+        note = null
+        kiko(t.ask, listen = true)
+    }
+
+    private fun advance() {
         total += best
         app.progress.addStars(best)
-        best = 0
-        showResult = false
-        note = null
         turnIdx += 1
+        if (turn == null) finish() else askCurrent()
     }
+
+    private fun finish() {
+        if (finished) return
+        finished = true
+        val msg = if (en) "What a brilliant chat! You earned $total stars. 🎉" else "Mazungumzo mazuri sana! Umepata nyota $total. 🎉"
+        kiko(msg, false)
+        app.progress.recordTalk()
+        onFinish()
+    }
+}
+
+@Composable
+private fun ChatRoom(app: TalkTownState, chat: Chat, onExit: () -> Unit) {
+    val ctl = remember(chat) { ChatController(app, chat) }
+    val en = ctl.en
+    val listState = rememberLazyListState()
+    val cel = rememberCelebration()
+    val canListen = app.listener.available && app.progress.ageBand > 0
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) {
+            ctl.tapMode = true
+            ctl.note = app.listener.message(ListenFail.NoPermission)
+        }
+        if (ctl.turnIdx == 0 && ctl.bubbles.isEmpty()) ctl.start() else if (granted) ctl.resume()
+    }
+    LaunchedEffect(ctl) {
+        ctl.onFinish = { cel.fire() }
+        delay(350)
+        if (canListen && !app.micGranted()) launcher.launch(Manifest.permission.RECORD_AUDIO)
+        else { ctl.tapMode = !canListen; ctl.start() }
+    }
+    DisposableEffect(ctl) { onDispose { ctl.talker.cancel() } }
+    LaunchedEffect(ctl.bubbles.size) { if (ctl.bubbles.isNotEmpty()) listState.animateScrollToItem(ctl.bubbles.size - 1) }
+
+    val turn = ctl.turn
+    val choices = remember(ctl, ctl.turnIdx) { turn?.let { (it.wrong + it.model).shuffled() } ?: emptyList() }
+    val phase = ctl.talker.phase
 
     SkyBackground(top = Color(0xFFFFD29B), bottom = Color(0xFFFFF5E6)) {
         Column(Modifier.fillMaxSize()) {
@@ -258,53 +372,43 @@ private fun ChatRoom(app: TalkTownState, chat: Chat, onExit: () -> Unit) {
                 state = listState, modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(bubbles) { b -> ChatBubble(app, b, lang) }
+                items(ctl.bubbles) { b -> ChatBubble(app, b, ctl.lang) }
             }
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(Color.White).padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (turn == null) {
-                    StarsEarned(minOf(3, (total + 2) / maxOf(1, chat.turns.size)))
+                if (ctl.finished || turn == null) {
+                    StarsEarned(minOf(3, (ctl.total + 2) / maxOf(1, chat.turns.size)))
                     Spacer(Modifier.height(8.dp))
                     FunButton(if (en) "Back to the café ☕" else "Rudi kwenye mgahawa ☕", Palette.Orange, Modifier.fillMaxWidth(), onClick = onExit)
                 } else {
-                    if (!showResult) {
-                        if (tapMode) {
-                            Text(if (en) "Tap your answer:" else "Gusa jibu lako:", fontWeight = FontWeight.Bold, color = Palette.Ink)
-                            choices.forEach { c ->
-                                OptionTile(c, 0, false, Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                    answered(c, if (c == turn.model) 3 else 0)
-                                }
-                            }
-                        } else {
-                            MicButton(app, lang, onHeard = { heard ->
-                                val st = when {
-                                    Grader.containsKeyword(heard, turn.keywords) -> 3
-                                    Grader.bestScore(heard, turn.model) >= 0.6f -> 2
-                                    else -> 1
-                                }
-                                answered(heard.first(), st)
-                            }, onFail = { note = it })
+                    if (ctl.tapMode) {
+                        Text(if (en) "Tap your answer:" else "Gusa jibu lako:", fontWeight = FontWeight.Bold, color = Palette.Ink)
+                        choices.forEach { c ->
+                            OptionTile(c, 0, false, Modifier.fillMaxWidth().padding(vertical = 4.dp)) { ctl.tapped(c) }
                         }
-                        note?.let { Text(it, color = Palette.Berry, textAlign = TextAlign.Center, fontSize = 15.sp) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
-                            TextButton(onClick = {
-                                note = (if (en) "💡 Try: " else "💡 Jaribu: ") + turn.model
-                                app.say(turn.model, lang)
-                            }) { Text(if (en) "💡 Help me" else "💡 Nisaidie", fontSize = 16.sp) }
-                            if (app.listener.available) TextButton(onClick = { tapMode = !tapMode }) {
-                                Text(if (tapMode) "🎤 Speak instead" else "👆 Tap instead", fontSize = 16.sp)
-                            }
-                        }
+                    } else if (ctl.paused) {
+                        Box(
+                            Modifier.size(88.dp).shadow(8.dp, CircleShape).clip(CircleShape).background(Palette.Berry)
+                                .clickable { ctl.resume() },
+                            contentAlignment = Alignment.Center,
+                        ) { Text("🎤", fontSize = 38.sp) }
+                        Text(if (en) "Tap to talk to Kiko" else "Gusa uzungumze na Kiko", fontWeight = FontWeight.Bold, color = Palette.Ink)
                     } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            if (best < 3) FunButton(if (en) "🔁 Try again" else "🔁 Jaribu tena", Palette.Sea, Modifier.weight(1f)) {
-                                bubbles.add(Bubble(true, turn.ask)); app.say(turn.ask, lang)
-                                showResult = false
-                            }
-                            FunButton(if (en) "Next ▶" else "Endelea ▶", Palette.Grass, Modifier.weight(1f)) { next() }
-                        }
+                        TurnIndicator(app, phase, ctl.lang)
+                    }
+                    ctl.note?.let { Text(it, color = Palette.Grape, textAlign = TextAlign.Center, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp)) }
+                    Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                        TextButton(onClick = { ctl.help() }) { Text(if (en) "💡 Help" else "💡 Msaada", fontSize = 15.sp) }
+                        TextButton(onClick = { ctl.repeatQuestion() }) { Text(if (en) "🔁 Again" else "🔁 Tena", fontSize = 15.sp) }
+                        if (app.listener.available) TextButton(onClick = {
+                            if (ctl.tapMode) {
+                                ctl.tapMode = false
+                                if (app.micGranted()) ctl.resume() else launcher.launch(Manifest.permission.RECORD_AUDIO)
+                            } else { ctl.talker.cancel(); ctl.tapMode = true }
+                        }) { Text(if (ctl.tapMode) "🎤 Talk" else "👆 Tap", fontSize = 15.sp) }
+                        if (!ctl.tapMode && !ctl.paused) TextButton(onClick = { ctl.pause() }) { Text("⏸", fontSize = 15.sp) }
                     }
                 }
             }
@@ -331,51 +435,130 @@ private fun ChatBubble(app: TalkTownState, b: Bubble, lang: Lang) {
     }
 }
 
-// ================================================================ Say It! — pronunciation practice
+// ================================================================ Say It! — pronunciation practice (hands-free)
+
+private class SayItController(val app: TalkTownState) {
+    val talker = Talker(app)
+    var lang by mutableStateOf(app.defaultLang())
+    var sentence by mutableStateOf(false)
+    val pool = Words.forAge(app.progress.ageBand).shuffled()
+    var idx by mutableIntStateOf(0)
+    var stars by mutableIntStateOf(0)
+    var feedback by mutableStateOf<String?>(null)
+    var paused by mutableStateOf(false)
+    var auto by mutableStateOf(false)
+    var onWin: () -> Unit = {}
+    private var awarded = 0
+    private var attempts = 0
+    private var silences = 0
+
+    val word: Word get() = pool[idx % pool.size]
+    val target: String get() = if (sentence) word.example(lang) else word.text(lang)
+    private val answers: List<String> get() = if (sentence) listOf(target) else word.answers(lang)
+
+    fun begin() {
+        awarded = 0; attempts = 0; silences = 0; stars = 0; feedback = null; paused = false
+        talker.say(target, lang, auto, onHeard = { heard(it) }, onFail = { f, m -> failed(f, m) })
+    }
+
+    fun next() { idx += 1; begin() }
+
+    private fun heard(h: List<String>) {
+        silences = 0
+        attempts++
+        val st = Grader.stars(Grader.bestScore(h, answers), app.progress.ageBand)
+        stars = st
+        feedback = (if (lang == Lang.EN) "I heard: " else "Nimesikia: ") + "\"${h.first()}\""
+        if (st > awarded) { app.progress.addStars(st - awarded); awarded = st }
+        if (st >= 2) app.progress.learn(word.id)
+        when {
+            st == 3 -> { onWin(); talker.say(Grader.praise(lang), lang, false, onSpoken = { next() }) }
+            attempts >= 3 || (st == 2 && attempts >= 2) ->
+                talker.say(Grader.praise(lang), lang, false, onSpoken = { next() })
+            else -> talker.say("${Grader.tryAgain(lang)} $target", lang, true, onHeard = { heard(it) }, onFail = { f, m -> failed(f, m) })
+        }
+    }
+
+    private fun failed(f: ListenFail, msg: String) {
+        when (f) {
+            ListenFail.NoSpeech -> {
+                silences++
+                if (silences == 1) talker.say((if (lang == Lang.EN) "Your turn! Say: " else "Zamu yako! Sema: ") + target, lang, true,
+                    onHeard = { heard(it) }, onFail = { a, b -> failed(a, b) })
+                else { paused = true; feedback = if (lang == Lang.EN) "Tap the microphone when you're ready!" else "Gusa maikrofoni ukiwa tayari!" }
+            }
+            ListenFail.NoLanguage, ListenFail.NoPermission -> { auto = false; paused = true; feedback = msg }
+            ListenFail.Other -> { paused = true; feedback = msg }
+        }
+    }
+
+    fun resume() {
+        paused = false; feedback = null; silences = 0
+        talker.listen(lang, { heard(it) }, { f, m -> failed(f, m) })
+    }
+}
 
 @Composable
 fun SayItScreen(app: TalkTownState, back: () -> Unit) {
-    var lang by remember { mutableStateOf(app.defaultLang()) }
-    val pool = remember { Words.forAge(app.progress.ageBand).shuffled() }
-    var idx by remember { mutableIntStateOf(0) }
-    var sentence by remember { mutableStateOf(false) }
-    val w = pool[idx % pool.size]
-    val target = if (sentence) w.example(lang) else w.text(lang)
-    var awarded by remember(idx, lang, sentence) { mutableIntStateOf(0) }
+    val ctl = remember { SayItController(app) }
     val cel = rememberCelebration()
-    LaunchedEffect(idx, lang, sentence) { delay(300); app.say(target, lang) }
+    val lang = ctl.lang
+    val w = ctl.word
+    val target = ctl.target
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        ctl.auto = granted && app.listener.available
+        ctl.begin()
+    }
+    LaunchedEffect(ctl) {
+        ctl.onWin = { cel.fire() }
+        delay(300)
+        if (app.listener.available && !app.micGranted()) launcher.launch(Manifest.permission.RECORD_AUDIO)
+        else { ctl.auto = app.listener.available; ctl.begin() }
+    }
+    DisposableEffect(ctl) { onDispose { ctl.talker.cancel() } }
 
     SkyBackground(top = Color(0xFFFFB3C9), bottom = Color(0xFFFFF0F5)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             ScreenHeader("Say It!", "🎤", back, app.progress.stars)
             Column(Modifier.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                LangToggle(lang) { lang = it }
+                LangToggle(lang) { ctl.lang = it; ctl.begin() }
                 if (app.progress.ageBand >= 1) {
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CategoryChip("🔤 Word", !sentence) { sentence = false }
-                        CategoryChip("💬 Sentence", sentence) { sentence = true }
+                        CategoryChip("🔤 Word", !ctl.sentence) { ctl.sentence = false; ctl.begin() }
+                        CategoryChip("💬 Sentence", ctl.sentence) { ctl.sentence = true; ctl.begin() }
                     }
                 }
                 Spacer(Modifier.height(14.dp))
                 WhiteCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(w.emoji, fontSize = 110.sp)
-                        Text(target, fontSize = if (sentence) 24.sp else 40.sp, fontWeight = FontWeight.ExtraBold,
+                        Text(target, fontSize = if (ctl.sentence) 24.sp else 40.sp, fontWeight = FontWeight.ExtraBold,
                             color = Palette.Ink, textAlign = TextAlign.Center)
-                        Text(if (lang == Lang.EN) "🇰🇪 ${if (sentence) w.exSw else w.sw}" else "🇬🇧 ${if (sentence) w.exEn else w.en}",
+                        if (lang == Lang.EN && !ctl.sentence && w.hasUs && AccentPref.both)
+                            Text("🇺🇸 ${w.us}", fontSize = 20.sp, color = Palette.Orange, fontWeight = FontWeight.Bold)
+                        Text(if (lang == Lang.EN) "🇰🇪 ${if (ctl.sentence) w.exSw else w.sw}" else "${Lang.EN.flag} ${if (ctl.sentence) w.exEn else w.text(Lang.EN)}",
                             fontSize = 17.sp, color = Palette.Grape, textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(8.dp))
-                        FunButton(if (lang == Lang.EN) "🔊 Listen" else "🔊 Sikiliza", Palette.Sea) { app.say(target, lang) }
+                        if (ctl.stars > 0) StarsEarned(ctl.stars)
+                        ctl.feedback?.let { Text(it, fontSize = 16.sp, color = Palette.Ink, textAlign = TextAlign.Center) }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                SayPractice(app, target, lang) { st ->
-                    if (st > awarded) { app.progress.addStars(st - awarded); awarded = st }
-                    if (st == 3) { cel.fire(); app.progress.learn(w.id) }
+                if (ctl.paused || !ctl.auto) {
+                    Box(
+                        Modifier.size(88.dp).shadow(8.dp, CircleShape).clip(CircleShape).background(Palette.Berry)
+                            .clickable { if (app.micGranted()) { ctl.auto = app.listener.available; ctl.resume() } else launcher.launch(Manifest.permission.RECORD_AUDIO) },
+                        contentAlignment = Alignment.Center,
+                    ) { Text("🎤", fontSize = 38.sp) }
+                    Text(if (lang == Lang.EN) "Tap and talk" else "Gusa uzungumze", fontWeight = FontWeight.Bold, color = Palette.Ink)
+                } else {
+                    TurnIndicator(app, ctl.talker.phase, lang)
                 }
                 Spacer(Modifier.height(16.dp))
-                FunButton(if (lang == Lang.EN) "Next word ▶" else "Neno lingine ▶", Palette.Grass, Modifier.fillMaxWidth()) { idx += 1 }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    FunButton(if (lang == Lang.EN) "🔊 Again" else "🔊 Tena", Palette.Sea, Modifier.weight(1f)) { ctl.begin() }
+                    FunButton(if (lang == Lang.EN) "Next ▶" else "Ijayo ▶", Palette.Grass, Modifier.weight(1f)) { ctl.next() }
+                }
                 Spacer(Modifier.height(30.dp))
             }
         }

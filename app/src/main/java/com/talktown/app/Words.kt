@@ -13,11 +13,23 @@ data class Word(
     val note: String = "",
 ) {
     val id: String get() = "$cat:$en"
-    fun text(l: Lang) = if (l == Lang.EN) en else sw
+    /** The American English word, when it differs from the British one. */
+    val us: String get() = Words.usOf(en)
+    val hasUs: Boolean get() = us != en
+    fun text(l: Lang) = if (l == Lang.SW) sw else if (AccentPref.us) us else en
     fun example(l: Lang) = if (l == Lang.EN) exEn else exSw
+    /** All acceptable answers in [l] (British and American English are both accepted). */
+    fun answers(l: Lang): List<String> = if (l == Lang.SW) listOf(sw) else listOf(en, us).distinct()
 }
 
 object Words {
+    private val usWords = mapOf(
+        "biscuit" to "cookie", "trousers" to "pants", "jumper" to "sweater", "lorry" to "truck",
+        "mum" to "mom", "aeroplane" to "airplane", "wellies" to "rain boots", "maize" to "corn",
+        "grey" to "gray", "grandad" to "grandpa", "porridge" to "oatmeal",
+    )
+    fun usOf(en: String): String = usWords[en] ?: en
+
     val categoryEmoji = linkedMapOf(
         "Greetings" to "👋", "Animals" to "🦁", "Food" to "🍌", "Family" to "👨‍👩‍👧", "Body" to "🖐️",
         "Colours" to "🎨", "Numbers" to "🔢", "Home" to "🏠", "School" to "🎒", "Nature" to "🌳",
@@ -289,9 +301,10 @@ object Words {
         val q = query.trim().lowercase()
         val base = if (cat == null) all else all.filter { it.cat == cat }
         if (q.isEmpty()) return base
-        val starts = base.filter { it.en.lowercase().startsWith(q) || it.sw.lowercase().startsWith(q) }
+        val starts = base.filter { it.en.lowercase().startsWith(q) || it.us.lowercase().startsWith(q) || it.sw.lowercase().startsWith(q) }
         val contains = base.filter {
-            it !in starts && (it.en.lowercase().contains(q) || it.sw.lowercase().contains(q) || it.meaning.lowercase().contains(q))
+            it !in starts && (it.en.lowercase().contains(q) || it.us.lowercase().contains(q) || it.sw.lowercase().contains(q) ||
+                it.meaning.lowercase().contains(q))
         }
         return starts + contains
     }
