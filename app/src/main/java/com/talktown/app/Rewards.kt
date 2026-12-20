@@ -48,11 +48,11 @@ fun StickerAlbumScreen(app: TalkTownState, back: () -> Unit) {
     val toNext = 10 - app.progress.stars % 10
     SkyBackground(top = Color(0xFFFFE08A), bottom = Color(0xFFFFF9E6)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            ScreenHeader("Sticker Album", "🌟", back, app.progress.stars)
+            ScreenHeader(tr("Sticker Album", "Albamu ya Stika"), "🌟", back, app.progress.stars)
             Column(Modifier.padding(16.dp)) {
                 Kiko(
-                    if (unlocked >= stickerList.size) "WOW! You collected every sticker! You're a Talk Town champion! 🏆"
-                    else "You have $unlocked stickers! Win $toNext more stars for the next one."
+                    if (unlocked >= stickerList.size) tr("WOW! You collected every sticker! You're a Talk Town champion! 🏆", "Ajabu! Umekusanya stika zote! Wewe ni bingwa wa Talk Town! 🏆")
+                    else tr("You have $unlocked stickers! Win $toNext more stars for the next one.", "Una stika $unlocked! Shinda nyota $toNext zaidi upate nyingine.")
                 )
                 Spacer(Modifier.height(10.dp))
                 LinearProgressIndicator(
@@ -84,7 +84,7 @@ private fun Sticker(app: TalkTownState, emoji: String, sw: String, open: Boolean
         modifier.aspectRatio(1f).shadow(if (open) 6.dp else 0.dp, CircleShape).clip(CircleShape)
             .background(if (open) Color.White else Color(0xFFE2E8F0))
             .clickable(enabled = open) {
-                app.say(sw, Lang.SW)
+                if (AppLang.lang == Lang.SW) app.say(sw, Lang.SW)
                 scope.launch { scale.snapTo(1.3f); scale.animateTo(1f, spring(dampingRatio = 0.3f)) }
             },
         contentAlignment = Alignment.Center,
@@ -103,7 +103,7 @@ fun ParentCornerScreen(app: TalkTownState, back: () -> Unit, go: (Screen) -> Uni
     var unlocked by remember { mutableStateOf(false) }
     SkyBackground(top = Color(0xFFCBD5E1), bottom = Color(0xFFF1F5F9)) {
         Column(Modifier.fillMaxSize()) {
-            ScreenHeader("Grown-ups' Corner", "🔒", back)
+            ScreenHeader(tr("Grown-ups' Corner", "Kona ya Wazazi"), "🔒", back)
             if (!unlocked) ParentGate { unlocked = true } else ParentPanel(app, go)
         }
     }
@@ -184,9 +184,9 @@ private fun ParentPanel(app: TalkTownState, go: (Screen) -> Unit) {
             Text("Age group", fontWeight = FontWeight.Bold, color = Palette.Ink)
             ChoiceRow(listOf("1–3", "4–6", "7–10"), p.ageBand) { p.ageBand = it; p.saveProfile() }
             Text("Learning focus", fontWeight = FontWeight.Bold, color = Palette.Ink)
-            ChoiceRow(listOf("English", "Kiswahili", "Both"), p.focus) { p.focus = it; p.saveProfile() }
+            ChoiceRow(listOf("English", "Kiswahili"), p.focus) { p.focus = it; p.saveProfile() }
             Text("Which English", fontWeight = FontWeight.Bold, color = Palette.Ink)
-            ChoiceRow(listOf("🇬🇧 British", "🇺🇸 American", "Both"), p.accent) { p.accent = it; p.saveProfile() }
+            ChoiceRow(listOf("🇬🇧 British", "🇺🇸 American"), p.accent) { p.accent = it; p.saveProfile() }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Child can interrupt Kiko", fontWeight = FontWeight.Bold, color = Palette.Ink)
@@ -203,6 +203,8 @@ private fun ParentPanel(app: TalkTownState, go: (Screen) -> Unit) {
                 FunButton("🇰🇪 Jaribu", Palette.Grass, Modifier.weight(1f), fontSize = 16) { app.say("Jambo! Tujifunze maneno mapya leo?", Lang.SW) }
             }
         }
+
+        VoicePicker(app)
 
         WhiteCard(Modifier.fillMaxWidth()) {
             SectionTitle("📴 Offline voices & listening")
@@ -258,6 +260,50 @@ private fun ParentPanel(app: TalkTownState, go: (Screen) -> Unit) {
             confirmButton = { TextButton(onClick = { p.resetAll(); confirmReset = false }) { Text("Reset", color = Palette.Berry) } },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** Lets the grown-up hear every installed voice and choose the most natural one for Kiko. */
+@Composable
+private fun VoicePicker(app: TalkTownState) {
+    val tag = if (AppLang.lang == Lang.SW) "sw-KE" else if (AccentPref.us) "en-US" else "en-GB"
+    val ctx = LocalContext.current
+    var chosen by remember(tag) { mutableStateOf(app.speaker.preferred[tag]) }
+    val voices = remember(tag, app.speaker.ready) { app.speaker.voicesFor(tag) }
+    val online = Updater.isOnline(ctx)
+    val sample = if (tag == "sw-KE") "Jambo! Mimi ni Kiko. Tujifunze pamoja!" else "Hello! I'm Kiko. Shall we learn together?"
+    WhiteCard(Modifier.fillMaxWidth()) {
+        SectionTitle("🗣️ Kiko's voice")
+        Text(
+            "Online voices (🌐) sound the most human and need internet. Offline voices (📴) always work. " +
+                "Automatic uses the best online voice when connected and the best offline voice otherwise.",
+            fontSize = 14.sp, color = Palette.Ink,
+        )
+        Spacer(Modifier.height(6.dp))
+        VoiceRow("✨ Automatic (recommended)", chosen == null, onTry = { app.say(sample, AppLang.lang) }) {
+            chosen = null; app.speaker.preferred.remove(tag); app.progress.saveVoice(tag, null)
+        }
+        if (voices.isEmpty()) Text("No voices found for this language yet — use Language setup to install one.", fontSize = 14.sp, color = Palette.Berry)
+        voices.forEachIndexed { i, v ->
+            val label = (if (v.isNetworkConnectionRequired) "🌐 Online voice " else "📴 Offline voice ") + (i + 1) +
+                (if (v.quality >= 400) " ★" else "")
+            VoiceRow(label, chosen == v.name, enabled = online || !v.isNetworkConnectionRequired, onTry = { app.speaker.preview(sample, v) }) {
+                chosen = v.name; app.speaker.preferred[tag] = v.name; app.progress.saveVoice(tag, v.name)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceRow(label: String, selected: Boolean, enabled: Boolean = true, onTry: () -> Unit, onPick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(14.dp))
+            .background(if (selected) Palette.Grape.copy(alpha = 0.15f) else Color(0xFFF6F7FB))
+            .clickable(enabled = enabled, onClick = onPick).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text((if (selected) "✅ " else "") + label, modifier = Modifier.weight(1f), color = if (enabled) Palette.Ink else Color.Gray, fontSize = 15.sp)
+        TextButton(onClick = onTry, enabled = enabled) { Text("▶ Try") }
     }
 }
 

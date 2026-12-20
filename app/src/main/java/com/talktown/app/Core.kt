@@ -20,6 +20,8 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
+import android.media.AudioManager
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -33,12 +35,19 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
-/** Which English the child hears and is expected to say: 0 = British, 1 = American, 2 = both. */
+/** Which English the child hears and is expected to say: 0 = British, 1 = American. */
 object AccentPref {
     var mode by mutableIntStateOf(0)
     val us: Boolean get() = mode == 1
-    val both: Boolean get() = mode == 2
 }
+
+/** The one language the whole app is using right now. */
+object AppLang {
+    var lang by mutableStateOf(Lang.EN)
+}
+
+/** Picks the text for the language the app is using. */
+fun tr(en: String, sw: String): String = if (AppLang.lang == Lang.SW) sw else en
 
 /** The languages Talk Town teaches. English follows the British/American choice. */
 enum class Lang(val label: String) {
@@ -58,23 +67,32 @@ class TalkTownState(val context: Context) {
     val interrupt = VoiceInterrupt(context)
     var update by mutableStateOf<UpdateInfo?>(null)
 
+    init {
+        speaker.preferred = progress.loadVoices()
+    }
+
     fun say(text: String, lang: Lang) = speaker.speak(text, lang)
-    fun defaultLang(): Lang = if (progress.focus == 1) Lang.SW else Lang.EN
+    fun defaultLang(): Lang = AppLang.lang
+
+    private var beepsMuted = false
+
+    /** Silences the little "ding" some phones play every time listening starts. */
+    fun quietBeeps(on: Boolean) {
+        if (on == beepsMuted) return
+        val am = context.getSystemService(AudioManager::class.java) ?: return
+        for (stream in listOf(AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM)) {
+            try { am.adjustStreamVolume(stream, if (on) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE, 0) } catch (_: Exception) {}
+        }
+        beepsMuted = on
+    }
     fun micGranted(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     /** Language tags this child needs for listening and speaking. */
-    fun neededTags(): List<String> {
-        val t = mutableListOf<String>()
-        if (progress.focus != 1) {
-            if (AccentPref.mode != 1) t += "en-GB"
-            if (AccentPref.mode != 0) t += "en-US"
-        }
-        if (progress.focus != 0) t += "sw-KE"
-        return t
-    }
+    fun neededTags(): List<String> = listOf(if (AccentPref.us) "en-US" else "en-GB", "sw-KE")
 
     fun release() {
+        quietBeeps(false)
         interrupt.stop()
         speaker.shutdown()
         listener.stop()
@@ -92,16 +110,31 @@ class Progress(context: Context) {
     var avatar by mutableStateOf(p.getString("avatar", "🦁") ?: "🦁")
     /** 0 = ages 1–3, 1 = ages 4–6, 2 = ages 7–10 */
     var ageBand by mutableIntStateOf(p.getInt("age", 1))
-    /** 0 = English, 1 = Kiswahili, 2 = both */
-    var focus by mutableIntStateOf(p.getInt("focus", 2))
-    var speechRate by mutableFloatStateOf(p.getFloat("rate", 0.9f))
+    /** 0 = English, 1 = Kiswahili (one language at a time) */
+    var focus: Int
+        get() = if (AppLang.lang == Lang.SW) 1 else 0
+        set(v) { AppLang.lang = if (v == 1) Lang.SW else Lang.EN }
+    var speechRate by mutableFloatStateOf(p.getFloat("rate", 0.95f))
     /** Let the child talk over Kiko to answer. */
     var bargeIn by mutableStateOf(p.getBoolean("bargeIn", true))
     var accent: Int
         get() = AccentPref.mode
         set(v) { AccentPref.mode = v }
 
-    init { AccentPref.mode = p.getInt("accent", 0) }
+    init {
+        AccentPref.mode = if (p.getInt("accent", 0) == 1) 1 else 0
+        AppLang.lang = if (p.getInt("focus", 0) == 1) Lang.SW else Lang.EN
+    }
+
+    fun loadVoices(): MutableMap<String, String> {
+        val m = mutableMapOf<String, String>()
+        for (tag in listOf("en-GB", "en-US", "sw-KE")) p.getString("voice_$tag", null)?.let { m[tag] = it }
+        return m
+    }
+
+    fun saveVoice(tag: String, name: String?) {
+        p.edit().apply { if (name == null) remove("voice_$tag") else putString("voice_$tag", name) }.apply()
+    }
 
     var stars by mutableIntStateOf(p.getInt("stars", 0))
         private set
@@ -171,7 +204,7 @@ class Progress(context: Context) {
 
     fun resetAll() {
         p.edit().clear().apply()
-        onboarded = false; setupDone = false; name = ""; avatar = "🦁"; ageBand = 1; focus = 2; speechRate = 0.9f
+        onboarded = false; setupDone = false; name = ""; avatar = "🦁"; ageBand = 1; focus = 0; speechRate = 0.95f
         bargeIn = true; accent = 0
         stars = 0; streak = 0; learned = emptySet(); quizzes = 0; quizPercentTotal = 0
         talks = 0; storiesRead = 0; gamesPlayed = 0; giftDay = ""; lastDay = ""
@@ -185,7 +218,10 @@ class Progress(context: Context) {
 // ---------------------------------------------------------------- Speaking (text to speech, offline voices)
 
 class Speaker(context: Context) : TextToSpeech.OnInitListener {
+    private val appContext = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
+    /** Voice chosen by the grown-up for each language tag. */
+    var preferred: MutableMap<String, String> = mutableMapOf()
     private var tts: TextToSpeech? = TextToSpeech(context.applicationContext, this)
     private val callbacks = ConcurrentHashMap<String, (Boolean) -> Unit>()
     private var counter = 0
@@ -204,7 +240,7 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
         private set
     var swahiliOk by mutableStateOf(false)
         private set
-    var rate = 0.9f
+    var rate = 0.95f
 
     override fun onInit(status: Int) {
         val t = tts ?: return
@@ -249,6 +285,41 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
             voices.none { it.locale.language == loc.language })
     }
 
+    /** Voices for a language, the most natural first (online voices included). */
+    fun voicesFor(tag: String): List<Voice> {
+        val t = tts ?: return emptyList()
+        val lang = tag.substringBefore('-')
+        val country = tag.substringAfter('-', "")
+        val all = try { t.voices } catch (e: Exception) { null } ?: return emptyList()
+        return all.filter { v ->
+            v.locale.language == lang &&
+                (lang == "sw" || v.locale.country.equals(country, ignoreCase = true)) &&
+                v.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
+        }.sortedWith(
+            compareByDescending<Voice> { it.quality }
+                .thenByDescending { it.isNetworkConnectionRequired }
+                .thenBy { it.latency }
+                .thenBy { it.name }
+        )
+    }
+
+    /** Picks the most human-sounding voice: an online voice when connected, otherwise the best offline one. */
+    private fun pickVoice(tag: String): Voice? {
+        val online = Updater.isOnline(appContext)
+        val usable = voicesFor(tag).filter { online || !it.isNetworkConnectionRequired }
+        preferred[tag]?.let { name -> usable.firstOrNull { it.name == name }?.let { return it } }
+        return usable.firstOrNull { it.isNetworkConnectionRequired } ?: usable.firstOrNull()
+    }
+
+    /** Speaks with one particular voice (used to preview voices). */
+    fun preview(text: String, voice: Voice) {
+        val t = tts ?: return
+        t.voice = voice
+        t.setSpeechRate(rate)
+        t.setPitch(1.0f)
+        t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "preview" + (counter++))
+    }
+
     /**
      * Speaks [text]. [us] forces the American (true) or British (false) voice for English.
      * [onDone] is called on the main thread when speech ends; its argument is true if it was cut off.
@@ -257,16 +328,20 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
         val t = tts
         if (t == null || !ready) { if (onDone != null) main.postDelayed({ onDone(false) }, 600); return }
         val wantUs = us ?: AccentPref.us
-        val locale = when {
-            lang == Lang.SW && t.isLanguageAvailable(swahili) >= TextToSpeech.LANG_AVAILABLE -> swahili
-            lang == Lang.SW && t.isLanguageAvailable(swahiliPlain) >= TextToSpeech.LANG_AVAILABLE -> swahiliPlain
-            lang == Lang.SW -> british // Kiswahili is phonetic, so an English voice is a fair fallback
-            wantUs -> american
-            else -> british
+        val tag = when { lang == Lang.SW -> "sw-KE"; wantUs -> "en-US"; else -> "en-GB" }
+        val voice = pickVoice(tag) ?: if (lang == Lang.SW) pickVoice(if (wantUs) "en-US" else "en-GB") else null
+        if (voice != null) {
+            t.voice = voice
+        } else {
+            t.language = when {
+                lang == Lang.SW && t.isLanguageAvailable(swahili) >= TextToSpeech.LANG_AVAILABLE -> swahili
+                lang == Lang.SW && t.isLanguageAvailable(swahiliPlain) >= TextToSpeech.LANG_AVAILABLE -> swahiliPlain
+                wantUs -> american
+                else -> british
+            }
         }
-        t.language = locale
         t.setSpeechRate(rate)
-        t.setPitch(1.12f)
+        t.setPitch(1.0f) // natural pitch sounds the most human
         val clean = text.replace(Regex("[\\p{So}\\p{Cn}\\uFE0F\\u200D]"), " ").replace("_____", ", blank, ")
         val id = "tt" + (counter++)
         if (onDone != null) callbacks[id] = onDone
@@ -322,6 +397,7 @@ class Listener(private val context: Context) {
         val r = try { SpeechRecognizer.createSpeechRecognizer(context) } catch (e: Exception) { null }
         if (r == null) { fail(ListenFail.Other, "Oops! Let's try that again."); return }
         recognizer = r
+        var lastPartial = ""
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { listening = true }
             override fun onBeginningOfSpeech() {}
@@ -341,6 +417,12 @@ class Listener(private val context: Context) {
                         return
                     }
                 }
+                // Soft voices often give a partial guess and then "no match": use the guess.
+                if ((error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) && lastPartial.isNotBlank()) {
+                    val guess = lastPartial
+                    main.post { ok(listOf(guess)) }
+                    return
+                }
                 val kind = when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ListenFail.NoSpeech
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> ListenFail.NoPermission
@@ -351,10 +433,13 @@ class Listener(private val context: Context) {
             override fun onResults(results: Bundle?) {
                 listening = false
                 level = 0f
-                val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.filter { it.isNotBlank() } ?: emptyList()
+                val heard = (results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.filter { it.isNotBlank() } ?: emptyList())
+                    .ifEmpty { if (lastPartial.isNotBlank()) listOf(lastPartial) else emptyList() }
                 main.post { if (heard.isEmpty()) fail(ListenFail.NoSpeech, message(ListenFail.NoSpeech)) else ok(heard) }
             }
-            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onPartialResults(partialResults: Bundle?) {
+                partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull { it.isNotBlank() }?.let { lastPartial = it }
+            }
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -363,9 +448,11 @@ class Listener(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang.tag)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            // Children pause and speak slowly: wait longer before deciding they have finished.
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 400L)
         }
         listening = true
         try {
@@ -384,10 +471,11 @@ class Listener(private val context: Context) {
     }
 
     fun message(kind: ListenFail): String = when (kind) {
-        ListenFail.NoSpeech -> "I didn't hear you. Try again, nice and loud!"
-        ListenFail.NoLanguage -> "Listening for this language isn't ready on this phone yet, so let's tap the answers. A grown-up can fix this in Grown-ups' Corner → Language setup."
-        ListenFail.NoPermission -> "Ask a grown-up to allow the microphone so I can hear you!"
-        ListenFail.Other -> "Oops! Let's try that again."
+        ListenFail.NoSpeech -> tr("I didn't hear you. Try again!", "Sikukusikia. Jaribu tena!")
+        ListenFail.NoLanguage -> tr("Listening for this language isn't ready on this phone yet, so let's tap the answers. A grown-up can fix this in Grown-ups' Corner → Language setup.",
+            "Kusikiliza kwa lugha hii bado hakujawa tayari kwenye simu hii, kwa hiyo tugusa majibu. Mtu mzima anaweza kurekebisha kwenye Kona ya Wazazi → Mpangilio wa lugha.")
+        ListenFail.NoPermission -> tr("Ask a grown-up to allow the microphone so I can hear you!", "Mwombe mtu mzima aruhusu maikrofoni ili nikusikie!")
+        ListenFail.Other -> tr("Oops! Let's try that again.", "Lo! Tujaribu tena.")
     }
 
     /** Checks which offline listening packs are installed (Android 13+). */
@@ -470,6 +558,7 @@ class VoiceInterrupt(private val context: Context) {
     @Volatile private var running = false
     private var thread: Thread? = null
     private var record: AudioRecord? = null
+    val active: Boolean get() = record != null
 
     fun start(onVoice: () -> Unit) {
         stop()
@@ -503,14 +592,14 @@ class VoiceInterrupt(private val context: Context) {
                 if (frames < 30) { history.addLast(db); continue } // learn how loud Kiko's echo is (~0.6 s)
                 val sorted = history.sorted()
                 val base = sorted[(sorted.size * 9) / 10]
-                if (db > -40f && db > base + 9f) {
+                if (db > -50f && db > base + 7f) { // sensitive enough for soft children's voices
                     loud++
                 } else {
                     loud = 0
                     history.addLast(db)
                     if (history.size > 80) history.removeFirst()
                 }
-                if (loud >= 6) { // ~120 ms of clear voice above Kiko's level
+                if (loud >= 5) { // ~100 ms of voice above Kiko's own level
                     running = false
                     main.post(onVoice)
                     break
@@ -536,44 +625,56 @@ class VoiceInterrupt(private val context: Context) {
 enum class Phase { Idle, Talking, Listening, Thinking }
 
 /**
- * Runs a real back-and-forth: Kiko talks, then the microphone opens by itself.
- * If the child starts talking while Kiko is still speaking, Kiko stops and listens.
+ * Runs a real back-and-forth: Kiko talks, then the microphone opens by itself and stays open
+ * until the child says something. If the child talks over Kiko, Kiko stops and listens.
  */
 class Talker(private val app: TalkTownState) {
+    private val main = Handler(Looper.getMainLooper())
     var phase by mutableStateOf(Phase.Idle)
         private set
     private var gen = 0
 
     fun cancel() {
         gen++
+        main.removeCallbacksAndMessages(null)
         app.interrupt.stop()
         app.speaker.stop()
         app.listener.stop()
+        app.quietBeeps(false)
         phase = Phase.Idle
     }
 
+    /**
+     * Kiko says [text]. If [listen] is true the child's turn starts straight away.
+     * [onSilence] is called now and then if the child stays quiet (the mic keeps listening anyway).
+     */
     fun say(
         text: String,
         lang: Lang,
-        listenAfter: Boolean,
+        listen: Boolean,
         onHeard: (List<String>) -> Unit = {},
+        onSilence: (Int) -> Unit = {},
         onFail: (ListenFail, String) -> Unit = { _, _ -> },
         onSpoken: () -> Unit = {},
     ) {
         gen++
         val g = gen
+        main.removeCallbacksAndMessages(null)
         app.listener.stop()
         app.interrupt.stop()
+        app.quietBeeps(false)
         phase = Phase.Talking
         var handedOver = false
         val handOver = {
             if (!handedOver && g == gen) {
                 handedOver = true
+                val micWasOpen = app.interrupt.active
                 app.interrupt.stop()
-                if (listenAfter) listen(lang, onHeard, onFail) else { phase = Phase.Idle; onSpoken() }
+                if (listen) listenLoop(g, lang, onHeard, onSilence, onFail, if (micWasOpen) 250L else 120L, 0, 0)
+                else { phase = Phase.Idle; onSpoken() }
             }
         }
-        if (listenAfter && app.progress.bargeIn && app.micGranted()) {
+        if (listen && app.progress.bargeIn && app.micGranted()) {
             app.interrupt.start {
                 if (g == gen && !handedOver) {
                     app.speaker.stop()
@@ -584,15 +685,54 @@ class Talker(private val app: TalkTownState) {
         app.speaker.speak(text, lang) { handOver() }
     }
 
-    fun listen(lang: Lang, onHeard: (List<String>) -> Unit, onFail: (ListenFail, String) -> Unit) {
+    /** Opens the microphone now (no talking first) and keeps it open until the child speaks. */
+    fun listen(lang: Lang, onHeard: (List<String>) -> Unit, onSilence: (Int) -> Unit = {}, onFail: (ListenFail, String) -> Unit = { _, _ -> }) {
         gen++
         val g = gen
+        main.removeCallbacksAndMessages(null)
+        app.speaker.stop()
         app.interrupt.stop()
+        listenLoop(g, lang, onHeard, onSilence, onFail, 150L, 0, 0)
+    }
+
+    private fun listenLoop(
+        g: Int, lang: Lang,
+        onHeard: (List<String>) -> Unit, onSilence: (Int) -> Unit, onFail: (ListenFail, String) -> Unit,
+        delayMs: Long, silences: Int, errors: Int,
+    ) {
         phase = Phase.Listening
-        app.listener.listen(lang,
-            ok = { if (g == gen) { phase = Phase.Thinking; onHeard(it) } },
-            fail = { f, m -> if (g == gen) { phase = Phase.Idle; onFail(f, m) } },
-        )
+        main.postDelayed({
+            if (g == gen) {
+                app.quietBeeps(true)
+                app.listener.listen(lang,
+                    ok = { heard ->
+                        if (g == gen) {
+                            phase = Phase.Thinking
+                            app.quietBeeps(false)
+                            onHeard(heard)
+                        }
+                    },
+                    fail = { f, m ->
+                        if (g == gen) {
+                            when {
+                                f == ListenFail.NoSpeech -> {
+                                    val n = silences + 1
+                                    if (n % 3 == 0) { app.quietBeeps(false); onSilence(n) }
+                                    if (g == gen) listenLoop(g, lang, onHeard, onSilence, onFail, 100L, n, 0)
+                                }
+                                f == ListenFail.Other && errors < 6 ->
+                                    listenLoop(g, lang, onHeard, onSilence, onFail, 600L, silences, errors + 1)
+                                else -> {
+                                    phase = Phase.Idle
+                                    app.quietBeeps(false)
+                                    onFail(f, m)
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+        }, delayMs)
     }
 }
 

@@ -215,9 +215,9 @@ object QuizMaker {
                 1 -> QuizQ(if (lang == Lang.EN) "Listen! Which picture is it?" else "Sikiliza! Ni picha ipi?", lang, w.text(lang), "👂",
                     opts.map { it.emoji }, opts.indexOf(w), lang)
                 2 -> {
-                    val from = lang.other()
-                    val p = if (lang == Lang.SW) "How do you say \"${w.en}\" in Kiswahili?" else "Neno \"${w.sw}\" kwa Kiingereza ni lipi?"
-                    QuizQ(p, from, null, w.emoji, opts.map { it.text(lang) }, opts.indexOf(w), lang)
+                    // A translation question: asked in the app's language, answered in the app's language.
+                    val p = if (lang == Lang.EN) "What is \"${w.sw}\" in English?" else "\"${w.text(Lang.EN)}\" kwa Kiswahili ni nini?"
+                    QuizQ(p, lang, null, w.emoji, opts.map { it.text(lang) }, opts.indexOf(w), lang)
                 }
                 else -> {
                     val ex = w.example(lang)

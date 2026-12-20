@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        app.quietBeeps(false)
         app.interrupt.stop()
         app.listener.stop()
         app.speaker.stop()
@@ -272,9 +273,9 @@ fun OnboardingScreen(app: TalkTownState, onDone: () -> Unit) {
                     FunButton("Next ▶", Palette.Grass, Modifier.fillMaxWidth()) { step = 4 }
                 }
                 else -> {
-                    Kiko("What shall we learn?\nTujifunze nini?")
+                    Kiko("Which language shall we learn first? You can switch any time on the home screen.\nTujifunze lugha gani kwanza?")
                     Spacer(Modifier.height(16.dp))
-                    listOf("🗣️ English", "🇰🇪 Kiswahili", "🌍 Both! / Zote mbili!").forEachIndexed { i, label ->
+                    listOf("🗣️ English", "🇰🇪 Kiswahili").forEachIndexed { i, label ->
                         val sel = p.focus == i
                         Box(
                             Modifier.fillMaxWidth().padding(vertical = 6.dp).shadow(4.dp, RoundedCornerShape(24.dp))
@@ -287,7 +288,7 @@ fun OnboardingScreen(app: TalkTownState, onDone: () -> Unit) {
                         Text("Which English? • Kiingereza kipi?", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink)
                         Spacer(Modifier.height(6.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("🇬🇧 British", "🇺🇸 American", "🇬🇧🇺🇸 Both").forEachIndexed { i, label ->
+                            listOf("🇬🇧 British", "🇺🇸 American").forEachIndexed { i, label ->
                                 val sel = p.accent == i
                                 Box(
                                     Modifier.weight(1f).shadow(4.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp))
@@ -320,33 +321,39 @@ fun OnboardingScreen(app: TalkTownState, onDone: () -> Unit) {
 
 private data class Place(val screen: Screen, val emoji: String, val title: String, val sub: String, val color: Color)
 
-private val places = listOf(
-    Place(Screen.TalkCafe, "☕", "Talk Café", "Chat with Kiko", Color(0xFFFF8C42)),
-    Place(Screen.WordHouse, "📖", "Word House", "Dictionary • Kamusi", Color(0xFF00A6F4)),
-    Place(Screen.SayIt, "🎤", "Say It!", "Speak & win stars", Color(0xFFFF5C8A)),
-    Place(Screen.Quiz, "🏫", "Quiz School", "Test yourself", Color(0xFF8E5CF7)),
-    Place(Screen.Stories, "📚", "Story Corner", "Hadithi", Color(0xFF14B8A6)),
-    Place(Screen.Games, "🎡", "Games Park", "Play & learn", Color(0xFF3CC46A)),
-    Place(Screen.Stickers, "🌟", "Sticker Album", "Your prizes", Color(0xFFF2A900)),
-    Place(Screen.Parent, "🔒", "Grown-ups", "Progress & settings", Color(0xFF64748B)),
+private fun places() = listOf(
+    Place(Screen.TalkCafe, "☕", tr("Talk Café", "Mgahawa"), tr("Chat with Kiko", "Ongea na Kiko"), Color(0xFFFF8C42)),
+    Place(Screen.WordHouse, "📖", tr("Word House", "Kamusi"), tr("Dictionary", "Maana ya maneno"), Color(0xFF00A6F4)),
+    Place(Screen.SayIt, "🎤", tr("Say It!", "Sema!"), tr("Speak & win stars", "Ongea, shinda nyota"), Color(0xFFFF5C8A)),
+    Place(Screen.Quiz, "🏫", tr("Quiz School", "Maswali"), tr("Test yourself", "Jipime"), Color(0xFF8E5CF7)),
+    Place(Screen.Stories, "📚", tr("Story Corner", "Hadithi"), tr("Listen to stories", "Sikiliza hadithi"), Color(0xFF14B8A6)),
+    Place(Screen.Games, "🎡", tr("Games Park", "Michezo"), tr("Play & learn", "Cheza ujifunze"), Color(0xFF3CC46A)),
+    Place(Screen.Stickers, "🌟", tr("Sticker Album", "Stika"), tr("Your prizes", "Zawadi zako"), Color(0xFFF2A900)),
+    Place(Screen.Parent, "🔒", tr("Grown-ups", "Wazazi"), tr("Progress & settings", "Maendeleo na mipangilio"), Color(0xFF64748B)),
 )
 
-private val tips = listOf(
+private fun tips() = if (AppLang.lang == Lang.SW) listOf(
+    "Gusa jengo ili uanze! 🏘️",
+    "Asante ni neno la shukrani! 🙏",
+    "Kila nyota 10 zinakupa stika mpya! 🌟",
+    "Jaribu Mgahawa uongee nami! ☕",
+    "Haraka haraka haina baraka! 🐢",
+    "Tafadhali ni neno la adabu! 🥺",
+) else listOf(
     "Tap a building to start! 🏘️",
-    "Jambo means hello in Kiswahili! 👋",
-    "In Britain, a sweater is called a jumper! 🧶",
-    "Asante means thank you! 🙏",
+    if (AccentPref.us) "In Britain, a sweater is called a jumper! 🧶" else "In America, a jumper is called a sweater! 🧶",
     "Every 10 stars wins you a new sticker! 🌟",
     "Try Talk Café and chat with me! ☕",
-    "Haraka haraka haina baraka — slow and steady! 🐢",
-    "In Britain, trucks are called lorries! 🚚",
+    if (AccentPref.us) "In Britain, trucks are called lorries! 🚚" else "In America, lorries are called trucks! 🚚",
+    "Please and thank you are magic words! ✨",
 )
 
 @Composable
 fun TownScreen(app: TalkTownState, go: (Screen) -> Unit) {
     val p = app.progress
     var tipIdx by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(6500); tipIdx = (tipIdx + 1) % tips.size } }
+    val tips = tips()
+    LaunchedEffect(Unit) { while (true) { delay(6500); tipIdx += 1 } }
     val cel = rememberCelebration()
     var giftText by remember { mutableStateOf<String?>(null) }
     val wotd = remember { Words.wordOfTheDay() }
@@ -366,14 +373,37 @@ fun TownScreen(app: TalkTownState, go: (Screen) -> Unit) {
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(if (p.name.isBlank()) "Hello, friend!" else "Hello, ${p.name}!", fontSize = 22.sp,
-                            fontWeight = FontWeight.ExtraBold, color = Palette.Ink, maxLines = 1)
-                        Text("🔥 ${p.streak}-day streak", fontSize = 15.sp, color = Palette.Ink, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (p.name.isBlank()) tr("Hello, friend!", "Jambo, rafiki!") else tr("Hello, ${p.name}!", "Jambo, ${p.name}!"),
+                            fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink, maxLines = 1,
+                        )
+                        Text(tr("🔥 ${p.streak}-day streak", "🔥 siku ${p.streak} mfululizo"), fontSize = 15.sp, color = Palette.Ink, fontWeight = FontWeight.SemiBold)
                     }
                     StarPill(p.stars)
                 }
             }
-            item(span = { GridItemSpan(maxLineSpan) }) { Kiko(tips[tipIdx]) }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                // One language at a time: this switch changes the whole app.
+                Row(
+                    Modifier.fillMaxWidth().shadow(4.dp, RoundedCornerShape(50)).clip(RoundedCornerShape(50)).background(Color.White).padding(5.dp),
+                ) {
+                    listOf(Lang.EN to "${Lang.EN.flag} English", Lang.SW to "🇰🇪 Kiswahili").forEach { (l, label) ->
+                        val sel = AppLang.lang == l
+                        Box(
+                            Modifier.weight(1f).clip(RoundedCornerShape(50)).background(if (sel) Palette.Grape else Color.Transparent)
+                                .clickable {
+                                    if (!sel) {
+                                        p.focus = if (l == Lang.SW) 1 else 0
+                                        p.saveProfile()
+                                        app.say(if (l == Lang.SW) "Sasa tunajifunza Kiswahili!" else "Now we're learning English!", l)
+                                    }
+                                }.padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { Text(label, color = if (sel) Color.White else Palette.Ink, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp) }
+                    }
+                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) { Kiko(tips[tipIdx % tips.size]) }
             if (p.giftAvailable || giftText != null) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(
@@ -381,8 +411,8 @@ fun TownScreen(app: TalkTownState, go: (Screen) -> Unit) {
                             .background(Brush.horizontalGradient(listOf(Palette.Berry, Palette.Grape)))
                             .clickable(enabled = giftText == null) {
                                 val n = p.openGift()
-                                giftText = "You got $n stars! Come back tomorrow for another gift. 🎁"
-                                app.say("Hooray! You got $n stars!", Lang.EN)
+                                giftText = tr("You got $n stars! Come back tomorrow for another gift. 🎁", "Umepata nyota $n! Rudi kesho upate zawadi nyingine. 🎁")
+                                app.say(tr("Hooray! You got $n stars!", "Hongera! Umepata nyota $n!"), AppLang.lang)
                                 cel.fire()
                             }
                             .padding(18.dp),
@@ -390,27 +420,25 @@ fun TownScreen(app: TalkTownState, go: (Screen) -> Unit) {
                     ) {
                         Text("🎁", fontSize = 44.sp)
                         Spacer(Modifier.width(12.dp))
-                        Text(giftText ?: "Daily gift! Tap to open • Zawadi ya leo!", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(giftText ?: tr("Daily gift! Tap to open", "Zawadi ya leo! Gusa kufungua"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 WhiteCard(Modifier.fillMaxWidth()) {
-                    Text("✨ Word of the Day • Neno la Leo", fontWeight = FontWeight.ExtraBold, color = Palette.Grape, fontSize = 16.sp)
+                    Text(tr("✨ Word of the Day", "✨ Neno la Leo"), fontWeight = FontWeight.ExtraBold, color = Palette.Grape, fontSize = 16.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(wotd.emoji, fontSize = 52.sp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("🇬🇧 ${wotd.en}", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
-                            Text("🇰🇪 ${wotd.sw}", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+                            Text(wotd.text(AppLang.lang), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink)
+                            Text(wotd.example(AppLang.lang), fontSize = 15.sp, color = Palette.Ink.copy(alpha = 0.75f))
                         }
-                        SpeakChip(app, wotd.en, Lang.EN, "🇬🇧")
-                        Spacer(Modifier.width(6.dp))
-                        SpeakChip(app, wotd.sw, Lang.SW, "🇰🇪")
+                        SpeakChip(app, wotd.text(AppLang.lang), AppLang.lang)
                     }
                 }
             }
-            items(places) { place ->
+            items(places()) { place ->
                 Column(
                     Modifier.fillMaxWidth().height(150.dp).shadow(8.dp, RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp))
                         .background(Brush.verticalGradient(listOf(place.color, place.color.copy(alpha = 0.78f))))
