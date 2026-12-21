@@ -40,30 +40,17 @@ import java.io.File
 
 // ================================================================ Quick Spot — a timed "what is it?" game
 
-class SpotItem(val key: String, val name: String, val emoji: String?, val file: File?, val fact: String)
+class SpotItem(val key: String, val name: String, val emoji: String?, val file: File?, val fact: String, val asset: String? = null)
 
 /** The car collection: names and facts are built in; a grown-up adds the photos from the phone. */
 object CarPack {
-    class Car(val id: String, val name: String, val factEn: String, val factSw: String, val custom: Boolean = false)
+    class Car(val id: String, val name: String, val factEn: String, val factSw: String, val custom: Boolean = false, val builtIn: Boolean = false)
 
     /** Changes whenever a photo or car is added or removed, so screens redraw. */
     var version by mutableIntStateOf(0)
         private set
 
-    private val presets = listOf(
-        Car("ferrari", "Ferrari", "A very fast sports car from Italy. Its badge is a horse.", "Gari la mbio lenye kasi sana kutoka Italia. Nembo yake ni farasi."),
-        Car("maserati", "Maserati", "A sports car from Italy. Its badge is a trident, like a fork with three points.", "Gari la mbio kutoka Italia. Nembo yake ni kama uma wenye ncha tatu."),
-        Car("bmw_x5", "BMW X5", "A big, strong family car from Germany.", "Gari kubwa na imara la familia kutoka Ujerumani."),
-        Car("mazda_cx8", "Mazda CX-8", "A family car from Japan with three rows of seats.", "Gari la familia kutoka Japani lenye safu tatu za viti."),
-        Car("land_cruiser", "Toyota Land Cruiser", "A tough car from Japan that can drive on rough roads.", "Gari imara kutoka Japani linaloweza kupita barabara mbaya."),
-        Car("mercedes", "Mercedes-Benz", "A car from Germany. Its badge is a star with three points.", "Gari kutoka Ujerumani. Nembo yake ni nyota yenye ncha tatu."),
-        Car("range_rover", "Range Rover", "A tall, comfortable car from Britain.", "Gari refu na la starehe kutoka Uingereza."),
-        Car("lamborghini", "Lamborghini", "A very fast car from Italy. Its badge is a bull.", "Gari lenye kasi sana kutoka Italia. Nembo yake ni fahali."),
-        Car("porsche_911", "Porsche 911", "A sports car from Germany with its engine at the back.", "Gari la mbio kutoka Ujerumani lenye injini nyuma."),
-        Car("vw_beetle", "Volkswagen Beetle", "A small round car from Germany that looks like a beetle.", "Gari dogo la mviringo kutoka Ujerumani linalofanana na mdudu."),
-        Car("tesla", "Tesla", "An electric car from America. It uses a battery, not petrol.", "Gari la umeme kutoka Marekani. Linatumia betri, si petroli."),
-        Car("subaru_forester", "Subaru Forester", "A family car from Japan that is good on muddy roads.", "Gari la familia kutoka Japani linalofaa barabara za matope."),
-    )
+    private val presets get() = builtInCars
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("talktown", Context.MODE_PRIVATE)
     fun file(ctx: Context, id: String) = File(File(ctx.filesDir, "cars"), "$id.jpg")
@@ -127,8 +114,15 @@ object CarPack {
 
     fun bump() { version++ }
 
-    fun items(ctx: Context): List<SpotItem> = all(ctx).filter { file(ctx, it.id).exists() }
-        .map { SpotItem(it.id, it.name, null, file(ctx, it.id), tr(it.factEn, it.factSw)) }
+    fun asset(car: Car): String? = if (car.builtIn) "cars/${car.id}.jpg" else null
+
+    /** Cars that have a picture: the built-in ones, plus any a grown-up added a photo for. */
+    fun items(ctx: Context): List<SpotItem> = all(ctx).filter { it.builtIn || file(ctx, it.id).exists() }
+        .map { SpotItem(it.id, it.name, null, file(ctx, it.id), tr(it.factEn, it.factSw), asset(it)) }
+
+    fun credits(ctx: Context): String = try {
+        ctx.assets.open("cars/CREDITS.txt").bufferedReader().use { it.readText() }
+    } catch (e: Exception) { "" }
 }
 
 private fun emojiItems(cat: String): List<SpotItem> = Words.all.filter { it.cat == cat }.distinctBy { it.emoji }
@@ -136,8 +130,13 @@ private fun emojiItems(cat: String): List<SpotItem> = Words.all.filter { it.cat 
 
 @Composable
 fun SpotPicture(item: SpotItem, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    // A photo the grown-up added wins; otherwise the built-in picture.
     val bmp = remember(item.key, CarPack.version) {
         item.file?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() }
+            ?: item.asset?.let { path ->
+                try { ctx.assets.open(path).use { BitmapFactory.decodeStream(it)?.asImageBitmap() } } catch (e: Exception) { null }
+            }
     }
     Box(modifier.clip(RoundedCornerShape(20.dp)).background(Color.White), contentAlignment = Alignment.Center) {
         if (bmp != null) Image(bmp, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -185,7 +184,7 @@ fun SpotScreen(app: TalkTownState, back: () -> Unit, go: (Screen) -> Unit) {
                 }
                 if (pack == 0) {
                     if (cars.size < 4) Text(
-                        tr("The car game needs at least 4 car photos. A grown-up can add them from the phone's gallery.",
+                        tr("The car game needs at least 4 cars with photos.",
                             "Mchezo wa magari unahitaji angalau picha 4 za magari. Mtu mzima anaweza kuziongeza kutoka kwenye simu."),
                         color = Palette.Berry, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(vertical = 6.dp),
                     )
@@ -389,8 +388,8 @@ fun CarPhotosScreen(app: TalkTownState, back: () -> Unit) {
             ScreenHeader("Car photos", "📷", back)
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Add a photo for each car from this phone's gallery. Photos stay on this phone. " +
-                        "Quick Spot needs at least 4 cars with photos. You can add your own cars at the bottom.",
+                    "These cars come with a photo. You can swap any photo for your own from this phone's gallery, " +
+                        "and add more cars at the bottom. Your photos stay on this phone.",
                     fontSize = 15.sp, color = Palette.Ink,
                 )
                 message?.let { Text(it, color = Palette.Berry, fontWeight = FontWeight.Bold) }
@@ -400,11 +399,12 @@ fun CarPhotosScreen(app: TalkTownState, back: () -> Unit) {
                         Modifier.fillMaxWidth().shadow(3.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp)).background(Color.White).padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SpotPicture(SpotItem(car.id, car.name, "📷", CarPack.file(ctx, car.id), ""), Modifier.size(76.dp))
+                        SpotPicture(SpotItem(car.id, car.name, "📷", CarPack.file(ctx, car.id), "", CarPack.asset(car)), Modifier.size(76.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(car.name, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink)
-                            Text(if (has) "✅ Photo added" else "No photo yet", fontSize = 13.sp, color = if (has) Palette.Grass else Color.Gray)
+                            Text(if (has) "✅ Your photo" else if (car.builtIn) "Built-in photo" else "No photo yet", fontSize = 13.sp,
+                                color = if (has) Palette.Grass else Color.Gray)
                         }
                         TextButton(onClick = {
                             pendingId = car.id
@@ -421,6 +421,10 @@ fun CarPhotosScreen(app: TalkTownState, back: () -> Unit) {
                     FunButton("➕ Add car", Palette.Teal, Modifier.fillMaxWidth(), enabled = newName.isNotBlank(), fontSize = 17) {
                         CarPack.addCustom(ctx, newName); newName = ""
                     }
+                }
+                WhiteCard(Modifier.fillMaxWidth()) {
+                    Text("Photo credits", fontWeight = FontWeight.ExtraBold, color = Palette.Grape, fontSize = 18.sp)
+                    Text(remember { CarPack.credits(ctx) }, fontSize = 12.sp, color = Palette.Ink)
                 }
                 Spacer(Modifier.height(30.dp))
             }

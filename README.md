@@ -62,3 +62,6 @@ app/src/main/java/com/talktown/app/
   Rewards.kt        Sticker Album, Grown-ups' Corner
   Ui.kt             colours, Kiko, buttons, mic, confetti
 ```
+
+## Photo credits
+The car photos in `app/src/main/assets/cars/` come from Wikimedia Commons and are used under their free licences (mostly CC BY-SA). The photographer and licence for each photo are listed in `app/src/main/assets/cars/CREDITS.txt` and inside the app under Grown-ups' Corner → Car photos. Those photos keep their own licences.
