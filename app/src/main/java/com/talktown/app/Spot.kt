@@ -129,7 +129,7 @@ private fun emojiItems(cat: String): List<SpotItem> = Words.all.filter { it.cat 
     .map { SpotItem(it.id, it.text(AppLang.lang), it.emoji, null, it.example(AppLang.lang)) }
 
 @Composable
-fun SpotPicture(item: SpotItem, modifier: Modifier = Modifier) {
+fun SpotPicture(item: SpotItem, modifier: Modifier = Modifier, whole: Boolean = false) {
     val ctx = LocalContext.current
     // A photo the grown-up added wins; otherwise the built-in picture.
     val bmp = remember(item.key, CarPack.version) {
@@ -139,7 +139,7 @@ fun SpotPicture(item: SpotItem, modifier: Modifier = Modifier) {
             }
     }
     Box(modifier.clip(RoundedCornerShape(20.dp)).background(Color.White), contentAlignment = Alignment.Center) {
-        if (bmp != null) Image(bmp, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (bmp != null) Image(bmp, contentDescription = item.name, contentScale = if (whole) ContentScale.Fit else ContentScale.Crop, modifier = Modifier.fillMaxSize())
         else Text(item.emoji ?: "📷", fontSize = 60.sp)
     }
 }
@@ -321,23 +321,26 @@ private fun SpotPlay(app: TalkTownState, items: List<SpotItem>, seconds: Int, is
                         Text(tr("Find the ${q.target.name}!", "Tafuta ${q.target.name}!"), fontSize = 24.sp, fontWeight = FontWeight.Black,
                             color = Palette.Ink, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(8.dp))
-                        q.options.chunked(2).forEachIndexed { r, pair ->
+                        // Photos get the full width, one under another, so the whole car is easy to see.
+                        val photos = q.target.emoji == null
+                        val perRow = if (photos) 1 else 2
+                        q.options.chunked(perRow).forEachIndexed { r, pair ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 pair.forEachIndexed { c, o ->
-                                    val i = r * 2 + c
+                                    val i = r * perRow + c
                                     val edge = when {
                                         picked < 0 -> Color.Transparent
                                         o.key == q.target.key -> Palette.Grass
                                         i == picked -> Palette.Berry
                                         else -> Color.Transparent
                                     }
-                                    SpotPicture(o, Modifier.weight(1f).padding(vertical = 5.dp).aspectRatio(1.15f)
-                                        .border(6.dp, edge, RoundedCornerShape(20.dp)).clickable { choose(i) })
+                                    SpotPicture(o, Modifier.weight(1f).padding(vertical = 4.dp).aspectRatio(if (photos) 2.0f else 1.15f)
+                                        .border(6.dp, edge, RoundedCornerShape(20.dp)).clickable { choose(i) }, whole = photos)
                                 }
                             }
                         }
                     } else {
-                        SpotPicture(q.target, Modifier.fillMaxWidth().aspectRatio(1.5f).shadow(6.dp, RoundedCornerShape(20.dp)))
+                        SpotPicture(q.target, Modifier.fillMaxWidth().aspectRatio(1.6f).shadow(6.dp, RoundedCornerShape(20.dp)), whole = q.target.emoji == null)
                         Spacer(Modifier.height(8.dp))
                         (if (showKeys) q.options else emptyList()).chunked(2).forEachIndexed { r, pair ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
