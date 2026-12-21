@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.content.ComponentName
 import android.speech.RecognitionListener
 import android.speech.RecognitionService
@@ -164,6 +165,13 @@ class Progress(context: Context) {
         facts = emptyMap()
     }
 
+    /** Highest maths level the child has opened (0 = only the first). */
+    var mathUnlocked by mutableIntStateOf(p.getInt("mathUnlocked", 0))
+        private set
+    fun unlockMath(level: Int) {
+        if (level > mathUnlocked) { mathUnlocked = level; p.edit().putInt("mathUnlocked", level).apply() }
+    }
+
     var stars by mutableIntStateOf(p.getInt("stars", 0))
         private set
     var streak by mutableIntStateOf(p.getInt("streak", 0))
@@ -233,7 +241,7 @@ class Progress(context: Context) {
     fun resetAll() {
         p.edit().clear().apply()
         onboarded = false; setupDone = false; name = ""; avatar = "🦁"; ageBand = 1; focus = 0; speechRate = 0.95f
-        bargeIn = false; accent = 0; age = 5; facts = emptyMap()
+        bargeIn = false; accent = 0; age = 5; facts = emptyMap(); mathUnlocked = 0
         stars = 0; streak = 0; learned = emptySet(); quizzes = 0; quizPercentTotal = 0
         talks = 0; storiesRead = 0; gamesPlayed = 0; giftDay = ""; lastDay = ""
     }
@@ -352,7 +360,7 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
      * Speaks [text]. [us] forces the American (true) or British (false) voice for English.
      * [onDone] is called on the main thread when speech ends; its argument is true if it was cut off.
      */
-    fun speak(text: String, lang: Lang, queue: Boolean = false, us: Boolean? = null, onDone: ((Boolean) -> Unit)? = null) {
+    fun speak(text: String, lang: Lang, queue: Boolean = false, us: Boolean? = null, pitch: Float = 1.0f, onDone: ((Boolean) -> Unit)? = null) {
         val t = tts
         if (t == null || !ready) { if (onDone != null) main.postDelayed({ onDone(false) }, 600); return }
         val wantUs = us ?: AccentPref.us
@@ -369,7 +377,7 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
             }
         }
         t.setSpeechRate(rate)
-        t.setPitch(1.0f) // natural pitch sounds the most human
+        t.setPitch(pitch) // natural pitch sounds the most human
         val clean = text.replace(Regex("[\\p{So}\\p{Cn}\\uFE0F\\u200D]"), " ").replace("_____", ", blank, ")
         val id = "tt" + (counter++)
         if (onDone != null) callbacks[id] = onDone
@@ -414,6 +422,10 @@ class Listener(private val context: Context) {
         private set
     private var recognizer: SpeechRecognizer? = null
     private val prefs = context.getSharedPreferences("talktown", Context.MODE_PRIVATE)
+
+    /** True when the child was already talking as the mic opened (their first words were probably missed). */
+    var startedEarly = false
+        private set
 
     /** Step-by-step record of what the speech service did (shown in the Mic test). */
     var log by mutableStateOf<List<String>>(emptyList())
@@ -469,12 +481,18 @@ class Listener(private val context: Context) {
         if (r == null) { fail(ListenFail.Other, "Oops! Let's try that again."); return }
         recognizer = r
         var lastPartial = ""
+        var readyAt = 0L
+        startedEarly = false
         var loudFrames = 0
         var frames = 0
         partial = ""
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) { listening = true; note("Mic open") }
-            override fun onBeginningOfSpeech() { note("Voice detected") }
+            override fun onReadyForSpeech(params: Bundle?) { listening = true; readyAt = SystemClock.uptimeMillis(); note("Mic open") }
+            override fun onBeginningOfSpeech() {
+                // Voice the instant the mic opens means the child was already talking, so the start was missed.
+                startedEarly = readyAt > 0 && SystemClock.uptimeMillis() - readyAt < 300
+                note(if (startedEarly) "Voice detected (child started early)" else "Voice detected")
+            }
             override fun onRmsChanged(rmsdB: Float) {
                 level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
                 frames++
@@ -728,6 +746,9 @@ class Talker(private val app: TalkTownState) {
     private val main = Handler(Looper.getMainLooper())
     var phase by mutableStateOf(Phase.Idle)
         private set
+    /** True if the child talked over Kiko's last line, so they did not hear all of it. */
+    var lastInterrupted = false
+        private set
     private var gen = 0
 
     fun cancel() {
@@ -760,6 +781,7 @@ class Talker(private val app: TalkTownState) {
         app.interrupt.stop()
         app.quietBeeps(false)
         phase = Phase.Talking
+        lastInterrupted = false
         var handedOver = false
         val handOver = {
             if (!handedOver && g == gen) {
@@ -773,6 +795,7 @@ class Talker(private val app: TalkTownState) {
         if (listen && app.progress.bargeIn && app.micGranted()) {
             app.interrupt.start {
                 if (g == gen && !handedOver) {
+                    lastInterrupted = true
                     app.speaker.stop()
                     handOver()
                 }

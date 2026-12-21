@@ -220,7 +220,7 @@ fun TalkCafeScreen(app: TalkTownState, back: () -> Unit) {
                 contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                items(Talks.forLang(lang)) { c ->
+                items(Talks.forLang(lang).sortedBy { it.hard }) { c ->
                     Row(
                         Modifier.fillMaxWidth().shadow(5.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp))
                             .background(Color.White).clickable { chat = c }.padding(16.dp),
@@ -230,7 +230,11 @@ fun TalkCafeScreen(app: TalkTownState, back: () -> Unit) {
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text(c.title, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink)
-                            Text(tr("${c.turns.size} questions", "maswali ${c.turns.size}"), fontSize = 14.sp, color = Palette.Ink.copy(alpha = 0.7f))
+                            Text(
+                                (if (c.hard) tr("⭐⭐⭐ Hard", "⭐⭐⭐ Ngumu") else tr("⭐ Easy", "⭐ Rahisi")) + " • " +
+                                    tr("${c.turns.size} questions", "maswali ${c.turns.size}"),
+                                fontSize = 14.sp, color = if (c.hard) Palette.Berry else Palette.Grass, fontWeight = FontWeight.Bold,
+                            )
                         }
                         Text("▶", fontSize = 26.sp, color = Palette.Orange)
                     }
@@ -266,6 +270,8 @@ private class ChatController(val app: TalkTownState, val chat: Chat) {
     private var started = false
     private var best = 0
     private var attempts = 0
+    private var missedOnce = false
+    private var lastLine = ""
 
     val turn: Turn? get() = chat.turns.getOrNull(turnIdx)
     /** The model answer, filled in with what Kiko knows about this child. */
@@ -292,6 +298,7 @@ private class ChatController(val app: TalkTownState, val chat: Chat) {
     private fun correct(intro: String, said: String?) {
         val m = model
         val missing = if (said == null) emptySet() else Coach.missingWords(m, said).toSet()
+        lastLine = t("Say: ", "Sema: ") + m
         bubbles.add(Bubble(true, intro))
         bubbles.add(Bubble(true, m, missing = missing))
         speak("$intro $m", listen = true)
@@ -299,7 +306,8 @@ private class ChatController(val app: TalkTownState, val chat: Chat) {
 
     private fun askCurrent() {
         if (turn == null) return finish()
-        best = 0; attempts = 0; note = null; offerChoice = false
+        best = 0; attempts = 0; note = null; offerChoice = false; missedOnce = false
+        lastLine = turn!!.ask
         kiko(turn!!.ask, listen = true)
     }
 
@@ -313,14 +321,23 @@ private class ChatController(val app: TalkTownState, val chat: Chat) {
         }
         Coach.learn(tn.slot, h, app.progress)
         val m = model
+        val onTopic = Grader.containsKeyword(h, tn.keywords) || Grader.bestScore(h, m) >= 0.55f ||
+            Coach.saysOwnName(tn.slot, h, app.progress)
+        // The child answered before Kiko finished, so they missed part of it: say it again without marking them down.
+        if (!onTopic && !missedOnce && (talker.lastInterrupted || app.listener.startedEarly)) {
+            missedOnce = true
+            bubbles.add(Bubble(false, said))
+            kiko(t("Oops, I hadn't finished! Listen first, then answer. ", "Lo, sikuwa nimemaliza! Sikiliza kwanza, kisha jibu. ") + lastLine, listen = true)
+            return
+        }
         attempts++
-        val onTopic = Grader.containsKeyword(h, tn.keywords) || Grader.bestScore(h, m) >= 0.55f
-        val full = h.any { Coach.isFullSentence(m, it) }
+        // Any sensible answer of a good length counts — it doesn't have to match Kiko's example.
+        val full = h.any { Coach.isWholeAnswer(m, it) }
         val st = when { onTopic && full -> 3; onTopic -> 2; else -> 1 }
         bubbles.add(Bubble(false, said, st))
         best = maxOf(best, st)
         when {
-            st == 3 -> kiko(Grader.praise(lang), false) { advance() }
+            st == 3 -> kiko((Grader.praise(lang) + " " + Coach.reaction(tn.slot, lang, app.progress)).trim(), false) { advance() }
             attempts >= 3 || offerChoice -> {
                 offerChoice = true
                 kiko(t("Well tried! Shall we try again, or move on? Say \"again\" or \"next\".",

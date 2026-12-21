@@ -12,7 +12,7 @@ data class Turn(
     val slot: String? = null,
 )
 
-data class Chat(val emoji: String, val title: String, val lang: Lang, val turns: List<Turn>)
+data class Chat(val emoji: String, val title: String, val lang: Lang, val turns: List<Turn>, val hard: Boolean = false)
 
 private fun t(ask: String, keywords: String, model: String, wrong: String, slot: String? = null) =
     Turn(ask, keywords.split(";").map { it.trim() }, model, wrong.split(";").map { it.trim() }, slot)
@@ -20,13 +20,17 @@ private fun t(ask: String, keywords: String, model: String, wrong: String, slot:
 private const val EN_COLOURS = "red;blue;green;yellow;black;white;orange;pink;purple;brown;grey;gray"
 private const val EN_NUMBERS = "one;two;three;four;five;six;seven;eight;nine;ten;1;2;3;4;5;6;7;8;9;10"
 private const val SW_COLOURS = "nyekundu;bluu;samawati;kijani;manjano;nyeusi;nyeupe;waridi;zambarau;kahawia;chungwa;kijivu;rangi"
+private const val EN_ANIMALS = "lion;elephant;giraffe;zebra;monkey;dog;cat;cow;goat;hippo;rhino;cheetah;crocodile;snake;bird;fish;rabbit;horse;tiger;bear;animal"
+private const val SW_ANIMALS = "simba;tembo;twiga;punda milia;tumbili;mbwa;paka;ng'ombe;mbuzi;kiboko;kifaru;duma;mamba;nyoka;ndege;samaki;sungura;farasi"
+private const val EN_FOOD = "rice;ugali;chapati;chicken;fish;beans;meat;bread;eggs;pizza;chips;banana;mango;pilau;porridge;pasta;fruit;cake;food"
+private const val SW_FOOD = "wali;ugali;chapati;kuku;samaki;maharagwe;nyama;mkate;mayai;chipsi;ndizi;embe;pilau;uji;matunda;keki"
 private const val SW_NUMBERS = "moja;mbili;tatu;nne;tano;sita;saba;nane;tisa;kumi;miwili;mitatu;mitano"
 
 object Talks {
     val all: List<Chat> = listOf(
         Chat("👋", "Meeting a New Friend", Lang.EN, listOf(
             t("Hello! I'm Kiko. What's your name?", "my name is;i am;i'm;im;name;called", "My name is {name}.", "It is raining.;I like cake.", "name"),
-            t("Lovely to meet you! How are you today?", "fine;good;happy;well;great;okay;ok;brilliant;super", "I'm very well, thank you.", "I am a table.;Blue."),
+            t("Lovely to meet you! How are you today?", "fine;good;happy;well;great;okay;ok;brilliant;super;not bad;all right;alright;wonderful;amazing;tired;sad;thank", "I'm very well, thank you.", "I am a table.;Blue."),
             t("How old are you?", "years;old;$EN_NUMBERS", "I am {age}.", "I am a car.;Yes, please.", "age"),
             t("What's your favourite colour?", EN_COLOURS, "My favourite colour is {colour}.", "My favourite colour is Tuesday.;I am sleeping.", "colour"),
         )),
@@ -91,6 +95,62 @@ object Talks {
             t("Unavaa nini mvua ikinyesha?", "koti;mwavuli;buti;viatu", "Ninavaa koti na buti.", "Ninavaa nguo za kuogelea.;Hakuna."),
             t("Unapenda kufanya nini siku ya jua?", "kucheza;kuogelea;kukimbia;bustani;bustanini;ufukweni;nje;mpira", "Ninapenda kucheza bustanini.", "Ninapenda kulala friji.;Mvua."),
         )),
+
+        Chat("🎂", "My Birthday", Lang.EN, listOf(
+            t("When it's your birthday, what do you like to eat?", "cake;sweets;candy;ice cream;rice;chicken;chapati;pilau;food;biscuits;cookies;pizza;chips", "I like to eat cake.", "I like to eat a chair.;Tomorrow."),
+            t("Who comes to your birthday party?", "friends;family;mum;mom;dad;grandma;grandad;grandpa;cousins;brother;sister;everyone", "My friends and family come to my party.", "The moon comes.;Green."),
+            t("What do you say when someone gives you a present?", "thank you;thanks", "Thank you very much!", "Is that all?;No."),
+        )),
+        Chat("🦁", "At the Zoo", Lang.EN, listOf(
+            t("Which animal do you like best?", EN_ANIMALS, "I like the lion best.", "I like the table best.;Tuesday."),
+            t("Is an elephant big or small?", "big;huge;large;enormous;giant", "An elephant is very big.", "An elephant is tiny.;Yellow."),
+            t("What does a giraffe have?", "neck;long;tall;spots;legs", "A giraffe has a very long neck.", "A giraffe has wheels.;Seven."),
+        )),
+        Chat("🍽️", "Favourite Food", Lang.EN, listOf(
+            t("What is your favourite food?", EN_FOOD, "My favourite food is rice.", "My favourite food is shoes.;Blue."),
+            t("What do you like to drink?", "water;milk;juice;tea;soda;porridge;cocoa;chocolate", "I like to drink juice.", "I like to drink sand.;Four."),
+            t("Are you hungry now?", "yes;no;hungry;little;full;not", "Yes, I am a little hungry.", "I am a hungry.;Tomorrow."),
+        )),
+        Chat("🌅", "My Day", Lang.EN, listOf(
+            t("What time do you wake up in the morning?", "o'clock;wake;six;seven;eight;five;early;morning;6;7;8;5", "I wake up at seven o'clock.", "I wake up at banana.;Green."),
+            t("What do you do before you go to school?", "brush;wash;eat;breakfast;dress;teeth;bath;shower;tea;porridge;uniform", "I brush my teeth and eat breakfast.", "I fly to the moon.;Purple."),
+            t("What did you do yesterday?", "played;went;ate;read;watched;visited;helped;learnt;learned;yesterday;was;did", "Yesterday I played with my friends.", "Yesterday I will play.;Three."),
+            t("What will you do tomorrow?", "will;going;tomorrow;play;go;visit;school;read", "Tomorrow I will go to school.", "Tomorrow I went to school.;Orange."),
+        ), hard = true),
+        Chat("🙋", "Asking Nicely", Lang.EN, listOf(
+            t("You are thirsty. How do you ask for water politely?", "please;may i;can i;could i", "Please may I have some water?", "Give me water!;Water now!"),
+            t("You bumped into a friend by mistake. What do you say?", "sorry;excuse", "Sorry! Are you all right?", "Move!;Ha ha!"),
+            t("You don't understand the teacher. What can you say?", "again;repeat;understand;help;please;explain;pardon", "Sorry, could you say that again, please?", "Be quiet!;I am going home."),
+            t("Your friend shares a snack with you. What do you say?", "thank;thanks;kind", "Thank you for sharing!", "I want it all!;Go away."),
+        ), hard = true),
+
+        Chat("🎂", "Siku Yangu ya Kuzaliwa", Lang.SW, listOf(
+            t("Siku yako ya kuzaliwa, unapenda kula nini?", "keki;pipi;aiskrimu;wali;kuku;chapati;pilau;chakula;biskuti;chipsi", "Ninapenda kula keki.", "Ninapenda kula kiti.;Kesho."),
+            t("Nani huja kwenye sherehe yako?", "marafiki;familia;mama;baba;bibi;babu;binamu;kaka;dada;wote", "Marafiki na familia yangu huja.", "Mwezi huja.;Kijani."),
+            t("Unasema nini ukipewa zawadi?", "asante;nashukuru", "Asante sana!", "Ni hiyo tu?;Hapana."),
+        )),
+        Chat("🦁", "Bustani ya Wanyama", Lang.SW, listOf(
+            t("Unampenda mnyama gani zaidi?", SW_ANIMALS, "Ninampenda simba zaidi.", "Ninampenda meza zaidi.;Jumanne."),
+            t("Tembo ni mkubwa au mdogo?", "mkubwa;kubwa", "Tembo ni mkubwa sana.", "Tembo ni mdogo sana.;Manjano."),
+            t("Twiga ana shingo ya namna gani?", "ndefu;refu", "Twiga ana shingo ndefu.", "Twiga ana shingo fupi.;Tatu."),
+        )),
+        Chat("🍽️", "Chakula Ninachopenda", Lang.SW, listOf(
+            t("Unapenda chakula gani zaidi?", SW_FOOD, "Ninapenda wali zaidi.", "Ninapenda viatu zaidi.;Bluu."),
+            t("Unapenda kunywa nini?", "maji;maziwa;juisi;chai;soda;uji", "Ninapenda kunywa juisi.", "Ninapenda kunywa mchanga.;Nne."),
+            t("Una njaa sasa?", "ndiyo;hapana;njaa;kidogo;nimeshiba;sina", "Ndiyo, nina njaa kidogo.", "Mimi ni njaa.;Kesho."),
+        )),
+        Chat("🌅", "Siku Yangu", Lang.SW, listOf(
+            t("Unaamka saa ngapi asubuhi?", "saa;asubuhi;mapema;kumi na mbili;moja;mbili", "Ninaamka saa kumi na mbili asubuhi.", "Ninaamka saa ndizi.;Kijani."),
+            t("Unafanya nini kabla ya kwenda shule?", "mswaki;kuoga;ninaoga;kula;ninakula;kunywa;chai;uji;kuvaa;sare", "Ninapiga mswaki na kunywa chai.", "Ninaruka hadi mwezini.;Zambarau."),
+            t("Jana ulifanya nini?", "nilicheza;nilienda;nilikula;nilisoma;nilitazama;nilisaidia;jana", "Jana nilicheza na marafiki zangu.", "Jana nitacheza.;Tatu."),
+            t("Kesho utafanya nini?", "nitaenda;nitacheza;nitasoma;kesho;nitamtembelea", "Kesho nitaenda shuleni.", "Kesho nilienda shuleni.;Chungwa."),
+        ), hard = true),
+        Chat("🙋", "Kuomba kwa Adabu", Lang.SW, listOf(
+            t("Una kiu. Unaombaje maji kwa adabu?", "tafadhali;naomba;samahani", "Tafadhali, naomba maji.", "Nipe maji!;Maji sasa!"),
+            t("Umemgonga rafiki kwa bahati mbaya. Unasema nini?", "samahani;pole;nisamehe", "Samahani! Uko salama?", "Ondoka!;Ha ha!"),
+            t("Hujamwelewa mwalimu. Unaweza kusema nini?", "tena;rudia;sielewi;sijaelewa;tafadhali;nisaidie", "Samahani mwalimu, tafadhali rudia.", "Nyamaza!;Ninaenda nyumbani."),
+            t("Rafiki yako amekugawia chakula. Unasema nini?", "asante;nashukuru", "Asante kwa kunigawia!", "Nataka chote!;Ondoka."),
+        ), hard = true),
     )
 
     fun forLang(l: Lang) = all.filter { it.lang == l }

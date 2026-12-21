@@ -88,7 +88,8 @@ object Coach {
     fun render(model: String, lang: Lang, progress: Progress): String {
         if (!model.contains('{')) return model
         val sw = lang == Lang.SW
-        val name = progress.fact("name") ?: progress.name.ifBlank { "Amani" }
+        // Always the name typed in when the app was set up; a heard name is only a fallback.
+        val name = progress.name.ifBlank { progress.fact("name") ?: "Amani" }
         val age = progress.age.coerceIn(1, 10)
         val colour = colours[progress.fact("colour") ?: "blue"] ?: colours.getValue("blue")
         val fruit = fruits[progress.fact("fruit") ?: "bananas"] ?: fruits.getValue("bananas")
@@ -117,6 +118,79 @@ object Coach {
         val total = expand(model).split(" ").count { it.isNotEmpty() }
         val miss = missingWords(model, heard).size
         return miss == 0 || (total >= 5 && miss <= 1)
+    }
+
+    /** A proper answer for conversation: long enough for the question, whatever the exact words. */
+    fun isWholeAnswer(model: String, heard: String): Boolean {
+        val modelWords = expand(model).split(" ").count { it.isNotEmpty() }
+        val words = expand(heard).split(" ").count { it.isNotEmpty() }
+        val need = when { modelWords <= 3 -> 1; modelWords <= 4 -> 2; else -> 3 }
+        return words >= need
+    }
+
+    /** True when the child answers the name question with their own name. */
+    fun saysOwnName(slot: String?, heard: List<String>, progress: Progress): Boolean {
+        if (slot != "name" || progress.name.isBlank()) return false
+        return Grader.containsKeyword(heard, listOf(progress.name))
+    }
+
+    /** Kiko's friendly reply to what the child just told him. */
+    fun reaction(slot: String?, lang: Lang, progress: Progress): String {
+        val sw = lang == Lang.SW
+        val name = progress.name.ifBlank { progress.fact("name") ?: "" }
+        return when (slot) {
+            "name" -> if (name.isBlank()) "" else if (sw) "Nafurahi kukujua, $name!" else "Nice to meet you, $name!"
+            "age" -> if (sw) "Lo! Unakua haraka!" else "Wow! You are growing fast!"
+            "colour" -> if (sw) "Ninaipenda rangi hiyo pia!" else "I love that colour too!"
+            "fruit" -> if (sw) "Chaguo tamu sana!" else "Yummy choice!"
+            "feeling" -> when (progress.fact("feeling")) {
+                "sad", "angry", "tired" -> if (sw) "Natumaini mazungumzo yetu yatakufurahisha." else "I hope our chat makes you feel better."
+                else -> if (sw) "Hiyo inanifurahisha pia!" else "That makes me happy too!"
+            }
+            else -> if (name.isNotBlank() && (0..2).random() == 0) (if (sw) "Unaongea vizuri, $name!" else "Great talking, $name!") else ""
+        }
+    }
+
+    private val enTens = listOf("", "ten", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+    private val enTeens = listOf("ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
+    private val swTens = listOf("", "kumi", "ishirini", "thelathini", "arobaini", "hamsini", "sitini", "sabini", "themanini", "tisini")
+
+    /** A number in words, 0–100. */
+    fun numWord(n: Int, lang: Lang): String {
+        if (n <= 0) return if (lang == Lang.SW) "sifuri" else "zero"
+        if (n >= 100) return if (lang == Lang.SW) "mia moja" else "one hundred"
+        val t = n / 10
+        val u = n % 10
+        return if (lang == Lang.SW) when {
+            t == 0 -> swNumbers[u - 1]
+            u == 0 -> swTens[t]
+            else -> "${swTens[t]} na ${swNumbers[u - 1]}"
+        } else when {
+            t == 0 -> enNumbers[u - 1]
+            t == 1 -> enTeens[u]
+            u == 0 -> enTens[t]
+            else -> "${enTens[t]} ${enNumbers[u - 1]}"
+        }
+    }
+
+    /** Ways a child might say a number out loud. */
+    fun numLabels(n: Int): List<String> = listOf("$n", numWord(n, AppLang.lang))
+
+    /** Which of the choices the child said, if any. Each choice can have several accepted wordings. */
+    fun matchChoice(heard: List<String>, labels: List<List<String>>): Int? {
+        var best = -1
+        var bestScore = 0f
+        var bestLen = 0
+        labels.forEachIndexed { i, alts ->
+            for (a in alts) {
+                if (a.isBlank()) continue
+                val s = Grader.bestScore(heard, a)
+                if (s > bestScore + 0.001f || (s >= bestScore - 0.001f && s > 0f && a.length > bestLen)) {
+                    best = i; bestScore = s; bestLen = a.length
+                }
+            }
+        }
+        return if (bestScore >= 0.8f) best else null
     }
 
     private val fillers = setOf("uh", "um", "umm", "hmm", "hm", "mm", "mmm", "ah", "oh", "er", "erm", "huh", "eh", "aa", "ee")

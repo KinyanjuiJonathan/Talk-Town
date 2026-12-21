@@ -353,7 +353,8 @@ fun TurnIndicator(app: TalkTownState, phase: Phase, lang: Lang) {
             Text("🦜", fontSize = 40.sp, modifier = Modifier.graphicsLayer { scaleX = s; scaleY = s })
             Spacer(Modifier.width(10.dp))
             Text(
-                if (en) "Kiko is talking…\nYou can answer any time!" else "Kiko anaongea…\nUnaweza kujibu wakati wowote!",
+                if (app.progress.bargeIn) (if (en) "Kiko is talking…\nYou can answer any time!" else "Kiko anaongea…\nUnaweza kujibu wakati wowote!")
+                else (if (en) "🤫 Listen to Kiko first…\nthen it's your turn!" else "🤫 Msikilize Kiko kwanza…\nkisha ni zamu yako!"),
                 fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.Ink,
             )
         }

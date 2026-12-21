@@ -155,6 +155,7 @@ private fun ParentPanel(app: TalkTownState, go: (Screen) -> Unit) {
             SectionTitle("📊 Progress")
             val words = Words.all.size
             Stat("Stars earned", "⭐ ${p.stars}")
+            Stat("Maths level reached", "${p.mathUnlocked + 1}")
             Stat("Stickers", "🌟 ${p.stickers}")
             Stat("Daily streak", "🔥 ${p.streak} days")
             Stat("Words mastered", "${p.learned.size} / $words")
@@ -232,6 +233,8 @@ private fun ParentPanel(app: TalkTownState, go: (Screen) -> Unit) {
             FunButton("🛠️ Language setup", Palette.Grape, Modifier.fillMaxWidth(), fontSize = 17) { go(Screen.Setup) }
             Spacer(Modifier.height(8.dp))
             FunButton("🎙️ Mic test", Palette.Teal, Modifier.fillMaxWidth(), fontSize = 17) { go(Screen.MicTest) }
+            Spacer(Modifier.height(8.dp))
+            FunButton("📷 Car photos for Quick Spot", Palette.Orange, Modifier.fillMaxWidth(), fontSize = 17) { go(Screen.CarPhotos) }
             TextButton(onClick = { open(Intent("com.android.settings.TTS_SETTINGS")) }) { Text("Open text-to-speech settings") }
         }
 

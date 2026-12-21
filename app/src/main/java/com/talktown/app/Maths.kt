@@ -1,0 +1,376 @@
+package com.talktown.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.random.Random
+
+// ================================================================ Number Land — maths from the very beginning
+
+private class MathQ(
+    val visual: String,
+    val prompt: String,
+    val options: List<String>,
+    val answer: Int,
+    val explain: String,
+    val labels: List<List<String>>,
+    val bigOptions: Boolean = true,
+)
+
+private class MathLevel(
+    val emoji: String,
+    val en: String,
+    val sw: String,
+    val teachEn: String,
+    val teachSw: String,
+    val make: () -> MathQ,
+)
+
+private val things = listOf("🍎", "🍌", "⭐", "🐟", "🌸", "🚗", "🐥", "🍪", "🎈", "🥭")
+private fun w(v: Int) = Coach.numWord(v, AppLang.lang)
+private fun cap(s: String) = s.replaceFirstChar { it.uppercase() }
+private fun group(e: String, k: Int) = (1..k).map { e }.chunked(5).joinToString("\n") { it.joinToString("") }
+private fun countAloud(k: Int) = (1..k).joinToString(", ") { w(it) }
+
+private fun numQ(visual: String, prompt: String, answer: Int, min: Int, max: Int, explain: String, count: Int = 4): MathQ {
+    val others = (min..max).filter { it != answer }.sortedBy { abs(it - answer) + Random.nextFloat() }.take(count - 1)
+    val opts = (others + answer).shuffled()
+    return MathQ(visual, prompt, opts.map { "$it" }, opts.indexOf(answer), explain, opts.map { Coach.numLabels(it) })
+}
+
+private fun countQ(max: Int): MathQ {
+    val k = Random.nextInt(1, max + 1)
+    return numQ(
+        group(things.random(), k), tr("How many? Count them!", "Hesabu! Ni ngapi?"), k, 1, max,
+        tr("Let's count: ${countAloud(k)}. There are ${w(k)}!", "Tuhesabu: ${countAloud(k)}. Ni ${w(k)}!"),
+        count = minOf(4, max),
+    )
+}
+
+private fun findQ(max: Int): MathQ {
+    val k = Random.nextInt(1, max + 1)
+    return numQ("🔎", tr("Find the number ${w(k)}.", "Tafuta namba ${w(k)}."), k, 1, max,
+        tr("This is ${w(k)}: $k.", "Hii ni ${w(k)}: $k."))
+}
+
+private fun moreQ(): MathQ {
+    val a = Random.nextInt(1, 7)
+    var b = Random.nextInt(1, 7)
+    if (b == a) b = if (a == 6) 5 else a + 1
+    val e = things.shuffled().take(2)
+    val hi = maxOf(a, b)
+    val lo = minOf(a, b)
+    return MathQ(
+        "⚖️", tr("Which group has more?", "Kundi lipi lina vingi zaidi?"),
+        listOf(group(e[0], a), group(e[1], b)), if (a > b) 0 else 1,
+        tr("${cap(w(hi))} is more than ${w(lo)}.", "${cap(w(hi))} ni zaidi ya ${w(lo)}."),
+        listOf(emptyList(), emptyList()), bigOptions = false,
+    )
+}
+
+private fun nextQ(steps: List<Int>, maxFirst: Int): MathQ {
+    val s = steps.random()
+    val a = s * Random.nextInt(1, maxFirst + 1)
+    val seq = listOf(a, a + s, a + 2 * s)
+    val ans = a + 3 * s
+    return numQ(
+        seq.joinToString(", ") + ", ?", tr("What comes next?", "Namba ipi inafuata?"), ans, maxOf(0, ans - 6), ans + 6,
+        seq.joinToString(", ") { w(it) } + ", " + w(ans) + "!",
+    )
+}
+
+private fun addQ(maxSum: Int, pictures: Boolean): MathQ {
+    val a = Random.nextInt(1, maxSum)
+    val b = Random.nextInt(1, maxSum - a + 1)
+    val e = things.random()
+    return numQ(
+        if (pictures) group(e, a) + "\n➕\n" + group(e, b) else "$a + $b = ?",
+        tr("${cap(w(a))} and ${w(b)} more. How many altogether?", "${cap(w(a))} na ${w(b)} zaidi. Jumla ni ngapi?"),
+        a + b, 1, maxSum + 2,
+        tr("${cap(w(a))} and ${w(b)} make ${w(a + b)}.", "${cap(w(a))} na ${w(b)} ni ${w(a + b)}."),
+    )
+}
+
+private fun subQ(max: Int, pictures: Boolean): MathQ {
+    val a = Random.nextInt(2, max + 1)
+    val b = Random.nextInt(1, a)
+    val e = things.random()
+    return numQ(
+        if (pictures) group(e, a) + "\n➖\n" + group(e, b) else "$a − $b = ?",
+        tr("${cap(w(a))} take away ${w(b)}. How many are left?", "${cap(w(a))} ukitoa ${w(b)}. Zimebaki ngapi?"),
+        a - b, 0, max,
+        tr("${cap(w(a))} take away ${w(b)} leaves ${w(a - b)}.", "${cap(w(a))} ukitoa ${w(b)} ni ${w(a - b)}."),
+    )
+}
+
+private val shapes = listOf(
+    Triple("⚪", "circle", "duara"), Triple("🟦", "square", "mraba"), Triple("🔺", "triangle", "pembetatu"),
+    Triple("⭐", "star", "nyota"), Triple("❤️", "heart", "moyo"), Triple("🥚", "oval", "umbo la yai"),
+)
+
+private fun shapeQ(): MathQ {
+    val opts = shapes.shuffled().take(3)
+    val target = opts.random()
+    val names = opts.map { tr(it.second, it.third) }
+    val name = tr(target.second, target.third)
+    return MathQ(
+        target.first, tr("What shape is this?", "Hili ni umbo gani?"), names, opts.indexOf(target),
+        tr("This shape is a $name.", "Umbo hili ni $name."), names.map { listOf(it) }, bigOptions = false,
+    )
+}
+
+private fun timesQ(): MathQ {
+    val s = listOf(2, 5, 10).random()
+    val g = Random.nextInt(1, 6)
+    val visual = if (s == 2) (1..g).joinToString("   ") { "🍎🍎" } else "$g × $s = ?"
+    return numQ(
+        visual, tr("${cap(w(g))} groups of ${w(s)}. How many altogether?", "Makundi ${w(g)} ya ${w(s)}. Jumla ni ngapi?"),
+        g * s, maxOf(0, g * s - 8), g * s + 8,
+        tr("${cap(w(g))} times ${w(s)} is ${w(g * s)}.", "${cap(w(g))} mara ${w(s)} ni ${w(g * s)}."),
+    )
+}
+
+private val levels = listOf(
+    MathLevel("🍎", "Count to 3", "Hesabu hadi 3", "Numbers tell us how many. Touch each one and count: one, two, three!",
+        "Namba hutuambia ni ngapi. Gusa kila kimoja na uhesabu: moja, mbili, tatu!") { countQ(3) },
+    MathLevel("🖐️", "Count to 5", "Hesabu hadi 5", "You have five fingers on one hand. Let's count to five!",
+        "Una vidole vitano kwenye mkono mmoja. Tuhesabu hadi tano!") { countQ(5) },
+    MathLevel("🔟", "Count to 10", "Hesabu hadi 10", "Two hands have ten fingers. Let's count all the way to ten!",
+        "Mikono miwili ina vidole kumi. Tuhesabu hadi kumi!") { countQ(10) },
+    MathLevel("🔎", "Know your numbers", "Zijue namba", "Every number has its own shape. Listen, then find the number I say.",
+        "Kila namba ina umbo lake. Sikiliza, kisha tafuta namba ninayosema.") { findQ(10) },
+    MathLevel("⚖️", "More or fewer", "Zaidi au pungufu", "Sometimes one group has more. Count both groups and pick the bigger one.",
+        "Wakati mwingine kundi moja lina vingi zaidi. Hesabu makundi yote mawili, chagua lililo kubwa.") { moreQ() },
+    MathLevel("➡️", "What comes next?", "Nini kinafuata?", "Numbers go in order: one, two, three, four. Which number comes next?",
+        "Namba hufuatana: moja, mbili, tatu, nne. Namba ipi inafuata?") { nextQ(listOf(1), 7) },
+    MathLevel("➕", "Adding with pictures", "Kujumlisha kwa picha", "Adding means putting together. Two apples and one more apple make three apples.",
+        "Kujumlisha ni kuweka pamoja. Matufaha mawili na moja zaidi ni matatu.") { addQ(5, true) },
+    MathLevel("➕", "Adding to 10", "Kujumlisha hadi 10", "Now we add bigger numbers. Count the first group, then keep counting the second.",
+        "Sasa tunajumlisha namba kubwa zaidi. Hesabu kundi la kwanza, kisha endelea na la pili.") { addQ(10, Random.nextBoolean()) },
+    MathLevel("➖", "Taking away with pictures", "Kutoa kwa picha", "Taking away means some go. Three apples, eat one, and two are left.",
+        "Kutoa ni kuondoa baadhi. Matufaha matatu, ukila moja, yanabaki mawili.") { subQ(5, true) },
+    MathLevel("➖", "Taking away to 10", "Kutoa hadi 10", "Start with the big number and count back to take away.",
+        "Anza na namba kubwa, kisha hesabu kurudi nyuma ili kutoa.") { subQ(10, Random.nextBoolean()) },
+    MathLevel("🔺", "Shapes", "Maumbo", "Shapes are all around us. A ball is a circle. A roof can be a triangle.",
+        "Maumbo yako kila mahali. Mpira ni duara. Paa linaweza kuwa pembetatu.") { shapeQ() },
+    MathLevel("🧮", "Count to 20", "Hesabu hadi 20", "After ten come eleven, twelve, thirteen, all the way to twenty!",
+        "Baada ya kumi huja kumi na moja, kumi na mbili, hadi ishirini!") { countQ(20) },
+    MathLevel("➕", "Adding to 20", "Kujumlisha hadi 20", "Big sums! Start from the bigger number and count on.",
+        "Hesabu kubwa! Anza na namba kubwa zaidi kisha endelea kuhesabu.") { addQ(20, false) },
+    MathLevel("➖", "Taking away to 20", "Kutoa hadi 20", "Count backwards from the big number to find what is left.",
+        "Hesabu kurudi nyuma kutoka namba kubwa ili kupata kinachobaki.") { subQ(20, false) },
+    MathLevel("🦘", "Counting in 2s, 5s and 10s", "Kuhesabu kwa 2, 5 na 10", "We can count in jumps! Two, four, six. Five, ten, fifteen. Ten, twenty, thirty.",
+        "Tunaweza kuhesabu kwa kuruka! Mbili, nne, sita. Tano, kumi, kumi na tano. Kumi, ishirini, thelathini.") { nextQ(listOf(2, 5, 10), 3) },
+    MathLevel("✖️", "Groups of (times)", "Makundi (kuzidisha)", "Times means groups of. Three groups of two apples is six apples.",
+        "Kuzidisha ni makundi. Makundi matatu ya matufaha mawili ni matufaha sita.") { timesQ() },
+)
+
+private val stageNames = mapOf(
+    0 to ("🌱 Start here" to "🌱 Anza hapa"),
+    6 to ("🌿 Adding and taking away" to "🌿 Kujumlisha na kutoa"),
+    11 to ("🌳 Bigger numbers" to "🌳 Namba kubwa"),
+)
+
+@Composable
+fun MathsScreen(app: TalkTownState, back: () -> Unit) {
+    var level by remember { mutableStateOf<Int?>(null) }
+    val li = level
+    if (li == null) MathPath(app, back) { level = it }
+    else MathLevelRun(app, li, onExit = { level = null }, onNext = { level = if (li + 1 < levels.size) li + 1 else null })
+}
+
+@Composable
+private fun MathPath(app: TalkTownState, back: () -> Unit, open: (Int) -> Unit) {
+    val unlocked = app.progress.mathUnlocked
+    var hint by remember { mutableStateOf<String?>(null) }
+    SkyBackground(top = Color(0xFFFFE08A), bottom = Color(0xFFFFFBEA)) {
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader(tr("Number Land", "Nchi ya Namba"), "🔢", back, app.progress.stars)
+            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item { Kiko(hint ?: tr("Let's learn maths step by step. Start at number one!", "Tujifunze hesabu hatua kwa hatua. Anza na namba moja!")) }
+                itemsIndexed(levels) { i, lv ->
+                    Column {
+                        stageNames[i]?.let {
+                            Text(tr(it.first, it.second), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink,
+                                modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
+                        }
+                        val locked = i > unlocked
+                        val done = i < unlocked
+                        Row(
+                            Modifier.fillMaxWidth().shadow(if (locked) 0.dp else 5.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp))
+                                .background(if (locked) Color(0xFFE9EDF3) else Color.White)
+                                .clickable {
+                                    if (locked) {
+                                        hint = tr("Finish level ${unlocked + 1} first, then this one opens!", "Maliza hatua ya ${unlocked + 1} kwanza, kisha hii itafunguka!")
+                                        app.say(hint ?: "", AppLang.lang)
+                                    } else open(i)
+                                }.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(44.dp).clip(CircleShape).background(if (done) Palette.Grass else if (locked) Color(0xFFCBD2DC) else Palette.Orange),
+                                contentAlignment = Alignment.Center) {
+                                Text(if (done) "✓" else "${i + 1}", color = Color.White, fontWeight = FontWeight.Black, fontSize = 20.sp)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Text(lv.emoji, fontSize = 30.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(tr(lv.en, lv.sw), fontSize = 19.sp, fontWeight = FontWeight.ExtraBold,
+                                color = if (locked) Color.Gray else Palette.Ink, modifier = Modifier.weight(1f))
+                            Text(if (locked) "🔒" else "▶", fontSize = 22.sp, color = Palette.Orange)
+                        }
+                    }
+                }
+                item { Spacer(Modifier.height(30.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNext: () -> Unit) {
+    val lv = levels[idx]
+    val lang = AppLang.lang
+    val total = 8
+    var stage by remember(idx) { mutableIntStateOf(0) } // 0 = lesson, 1 = practice, 2 = result
+    var round by remember(idx) { mutableIntStateOf(0) }
+    var qi by remember(idx) { mutableIntStateOf(0) }
+    var score by remember(idx) { mutableIntStateOf(0) }
+    var picked by remember(idx) { mutableIntStateOf(-1) }
+    val ear = remember(idx) { AnswerEar(app) }
+    val examples = remember(idx) { List(3) { lv.make() } }
+    val qs = remember(idx, round) { List(total) { lv.make() } }
+    val cel = rememberCelebration()
+    DisposableEffect(idx) { onDispose { ear.stop() } }
+
+    val q = qs[qi.coerceIn(0, total - 1)]
+    val choose: (Int) -> Unit = { i ->
+        if (picked < 0 && stage == 1) {
+            picked = i
+            val right = i == q.answer
+            if (right) score++
+            ear.say(if (right) "${Grader.praise(lang)} ${q.explain}" else tr("Let's see. ", "Tuone. ") + q.explain, lang) {
+                picked = -1
+                if (qi + 1 >= total) stage = 2 else qi++
+            }
+        }
+    }
+
+    LaunchedEffect(idx, stage, round, qi) {
+        delay(300)
+        when (stage) {
+            0 -> ear.say(tr(lv.teachEn, lv.teachSw), lang)
+            1 -> ear.ask(q.prompt, lang, q.labels) { choose(it) }
+            else -> {
+                val pass = score >= 6
+                if (pass) { app.progress.unlockMath(idx + 1); cel.fire() }
+                app.progress.addStars(score / 2 + if (pass) 2 else 0)
+                app.progress.recordGame()
+                ear.say(
+                    if (pass) tr("Wonderful! You got $score out of $total. The next level is open!", "Hongera! Umepata $score kati ya $total. Hatua inayofuata imefunguka!")
+                    else tr("Good try! You got $score out of $total. Let's practise once more.", "Jitihada nzuri! Umepata $score kati ya $total. Tujizoeze tena."),
+                    lang,
+                )
+            }
+        }
+    }
+
+    SkyBackground(top = Color(0xFFFFE08A), bottom = Color(0xFFFFFBEA)) {
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader(tr(lv.en, lv.sw), lv.emoji, onExit, app.progress.stars)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                when (stage) {
+                    0 -> {
+                        Kiko(tr(lv.teachEn, lv.teachSw))
+                        Spacer(Modifier.height(12.dp))
+                        examples.forEach { ex ->
+                            WhiteCard(Modifier.fillMaxWidth().padding(vertical = 5.dp).clickable { app.say(ex.explain, lang) }) {
+                                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Visual(ex.visual, small = true)
+                                    Text("🔊 " + ex.explain, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, textAlign = TextAlign.Center)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        FunButton(tr("I'm ready! Let's practise ▶", "Niko tayari! Tujizoeze ▶"), Palette.Grass, Modifier.fillMaxWidth()) { stage = 1 }
+                    }
+                    1 -> {
+                        LinearProgressIndicator(progress = { qi.toFloat() / total }, modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(50)),
+                            color = Palette.Grass, trackColor = Color.White)
+                        Text(tr("Question ${qi + 1} of $total", "Swali ${qi + 1} kati ya $total") + "   ⭐ $score", fontWeight = FontWeight.Bold,
+                            color = Palette.Ink, modifier = Modifier.padding(top = 6.dp))
+                        Spacer(Modifier.height(8.dp))
+                        WhiteCard(Modifier.fillMaxWidth()) {
+                            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Visual(q.visual, small = false)
+                                Text(q.prompt, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink, textAlign = TextAlign.Center)
+                                if (picked >= 0) Text(q.explain, fontSize = 17.sp, color = Palette.Grape, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        q.options.chunked(2).forEachIndexed { r, pair ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                pair.forEachIndexed { c, opt ->
+                                    val i = r * 2 + c
+                                    val state = when { picked < 0 -> 0; i == q.answer -> 1; i == picked -> 2; else -> 0 }
+                                    OptionTile(opt, state, q.bigOptions, Modifier.weight(1f).padding(vertical = 6.dp)) { choose(i) }
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                        if (ear.micOn && picked < 0) {
+                            Spacer(Modifier.height(6.dp))
+                            TurnIndicator(app, ear.talker.phase, lang)
+                        }
+                    }
+                    else -> {
+                        val pass = score >= 6
+                        Text(if (pass) "🏆" else "💪", fontSize = 100.sp)
+                        Text("$score / $total", fontSize = 46.sp, fontWeight = FontWeight.Black, color = Palette.Ink)
+                        StarsEarned(when { score >= 8 -> 3; score >= 6 -> 2; else -> 1 }, size = 46)
+                        Spacer(Modifier.height(20.dp))
+                        if (pass && idx + 1 < levels.size)
+                            FunButton(tr("Next level ▶", "Hatua inayofuata ▶"), Palette.Grass, Modifier.fillMaxWidth(), onClick = onNext)
+                        Spacer(Modifier.height(10.dp))
+                        FunButton(tr("🔁 Practise again", "🔁 Jizoeze tena"), Palette.Orange, Modifier.fillMaxWidth()) {
+                            score = 0; qi = 0; round++; stage = 1
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        FunButton(tr("🔢 All levels", "🔢 Hatua zote"), Palette.Sea, Modifier.fillMaxWidth(), onClick = onExit)
+                    }
+                }
+                Spacer(Modifier.height(30.dp))
+            }
+        }
+        CelebrationLayer(cel)
+    }
+}
+
+@Composable
+private fun Visual(text: String, small: Boolean) {
+    val size = when {
+        text.length > 44 -> 26
+        text.length > 24 -> 32
+        text.length > 10 -> 40
+        else -> 64
+    } - if (small) 6 else 0
+    Text(text, fontSize = size.sp, lineHeight = (size * 1.3f).sp, fontWeight = FontWeight.Black, color = Palette.Ink, textAlign = TextAlign.Center)
+}
