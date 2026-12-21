@@ -12,7 +12,7 @@ data class Turn(
     val slot: String? = null,
 )
 
-data class Chat(val emoji: String, val title: String, val lang: Lang, val turns: List<Turn>, val hard: Boolean = false)
+data class Chat(val emoji: String, val title: String, val lang: Lang, val turns: List<Turn>, val hard: Boolean = false, val free: Boolean = false)
 
 private fun t(ask: String, keywords: String, model: String, wrong: String, slot: String? = null) =
     Turn(ask, keywords.split(";").map { it.trim() }, model, wrong.split(";").map { it.trim() }, slot)
@@ -152,6 +152,9 @@ object Talks {
             t("Rafiki yako amekugawia chakula. Unasema nini?", "asante;nashukuru", "Asante kwa kunigawia!", "Nataka chote!;Ondoka."),
         ), hard = true),
     )
+
+    /** The open chat: Kiko asks about anything, and the child can ask him things too. */
+    fun freeChat(l: Lang) = Chat("🎲", if (l == Lang.SW) "Ongea Chochote" else "Chat About Anything", l, emptyList(), free = true)
 
     fun forLang(l: Lang) = all.filter { it.lang == l }
 }

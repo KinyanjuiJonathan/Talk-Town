@@ -260,6 +260,8 @@ private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNex
     val qs = remember(idx, round) { List(total) { lv.make() } }
     val cel = rememberCelebration()
     DisposableEffect(idx) { onDispose { ear.stop() } }
+    var reveal by remember(idx, round, qi) { mutableStateOf(false) }
+    val showKeys = app.progress.answerButtons || !ear.micOn || reveal || picked >= 0
 
     val q = qs[qi.coerceIn(0, total - 1)]
     val choose: (Int) -> Unit = { i ->
@@ -326,7 +328,7 @@ private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNex
                             }
                         }
                         Spacer(Modifier.height(10.dp))
-                        q.options.chunked(2).forEachIndexed { r, pair ->
+                        (if (showKeys) q.options else emptyList()).chunked(2).forEachIndexed { r, pair ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 pair.forEachIndexed { c, opt ->
                                     val i = r * 2 + c
@@ -336,6 +338,7 @@ private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNex
                                 if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
+                        if (!showKeys) TextButton(onClick = { reveal = true }) { Text(tr("👀 Show the answers", "👀 Onyesha majibu"), fontSize = 16.sp) }
                         if (ear.micOn && picked < 0) {
                             Spacer(Modifier.height(6.dp))
                             TurnIndicator(app, ear.talker.phase, lang)

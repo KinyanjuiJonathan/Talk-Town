@@ -227,6 +227,8 @@ private fun SpotPlay(app: TalkTownState, items: List<SpotItem>, seconds: Int, is
     val ear = remember { AnswerEar(app) }
     val cel = rememberCelebration()
     DisposableEffect(Unit) { onDispose { ear.stop() } }
+    var reveal by remember(qn) { mutableStateOf(false) }
+    val showKeys = app.progress.answerButtons || !ear.micOn || reveal || picked >= 0
 
     val q = remember(qn) {
         val opts = items.shuffled().take(4)
@@ -338,7 +340,7 @@ private fun SpotPlay(app: TalkTownState, items: List<SpotItem>, seconds: Int, is
                     } else {
                         SpotPicture(q.target, Modifier.fillMaxWidth().aspectRatio(1.5f).shadow(6.dp, RoundedCornerShape(20.dp)))
                         Spacer(Modifier.height(8.dp))
-                        q.options.chunked(2).forEachIndexed { r, pair ->
+                        (if (showKeys) q.options else emptyList()).chunked(2).forEachIndexed { r, pair ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 pair.forEachIndexed { c, o ->
                                     val i = r * 2 + c
@@ -347,6 +349,7 @@ private fun SpotPlay(app: TalkTownState, items: List<SpotItem>, seconds: Int, is
                                 }
                             }
                         }
+                        if (!showKeys) TextButton(onClick = { reveal = true }) { Text(tr("👀 Show the answers", "👀 Onyesha majibu"), fontSize = 16.sp) }
                         if (ear.micOn && picked < 0) {
                             Spacer(Modifier.height(6.dp))
                             TurnIndicator(app, ear.talker.phase, lang)

@@ -197,6 +197,14 @@ private fun ParentPanel(app: TalkTownState, go: (Screen) -> Unit) {
                 }
                 Switch(checked = p.bargeIn, onCheckedChange = { p.bargeIn = it; p.saveProfile() })
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Show answer buttons", fontWeight = FontWeight.Bold, color = Palette.Ink)
+                    Text("Turn off so your child must say the answer out loud in Number Land, Animal Farm, Quick Spot and Talk Café. " +
+                        "A small \"Show the answers\" link stays in case they get stuck.", fontSize = 13.sp, color = Palette.Ink)
+                }
+                Switch(checked = p.answerButtons, onCheckedChange = { p.answerButtons = it; p.saveProfile() })
+            }
             Text("Voice speed: ${"%.1f".format(p.speechRate)}×", fontWeight = FontWeight.Bold, color = Palette.Ink)
             Slider(value = p.speechRate, onValueChange = { p.speechRate = it; app.speaker.rate = it }, valueRange = 0.5f..1.3f,
                 onValueChangeFinished = { p.saveProfile() })

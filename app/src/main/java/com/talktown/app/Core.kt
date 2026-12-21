@@ -120,6 +120,8 @@ class Progress(context: Context) {
     var speechRate by mutableFloatStateOf(p.getFloat("rate", 0.95f))
     /** Let the child talk over Kiko to answer. */
     var bargeIn by mutableStateOf(p.getBoolean("bargeIn2", false))
+    /** Show tap-answer buttons. When off, the child answers with their voice. */
+    var answerButtons by mutableStateOf(p.getBoolean("answerButtons", true))
     var accent: Int
         get() = AccentPref.mode
         set(v) { AccentPref.mode = v }
@@ -198,7 +200,7 @@ class Progress(context: Context) {
         p.edit().putBoolean("onboarded", onboarded).putBoolean("setupDone", setupDone)
             .putString("name", name).putString("avatar", avatar)
             .putInt("age", ageBand).putInt("focus", focus).putFloat("rate", speechRate)
-            .putBoolean("bargeIn2", bargeIn).putInt("accent", accent).apply()
+            .putBoolean("bargeIn2", bargeIn).putBoolean("answerButtons", answerButtons).putInt("accent", accent).apply()
     }
 
     fun addStars(n: Int) {
@@ -241,7 +243,7 @@ class Progress(context: Context) {
     fun resetAll() {
         p.edit().clear().apply()
         onboarded = false; setupDone = false; name = ""; avatar = "🦁"; ageBand = 1; focus = 0; speechRate = 0.95f
-        bargeIn = false; accent = 0; age = 5; facts = emptyMap(); mathUnlocked = 0
+        bargeIn = false; answerButtons = true; accent = 0; age = 5; facts = emptyMap(); mathUnlocked = 0
         stars = 0; streak = 0; learned = emptySet(); quizzes = 0; quizPercentTotal = 0
         talks = 0; storiesRead = 0; gamesPlayed = 0; giftDay = ""; lastDay = ""
     }
