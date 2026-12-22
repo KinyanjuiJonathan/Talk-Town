@@ -6,6 +6,7 @@ package com.talktown.app
  */
 class AnswerEar(private val app: TalkTownState) {
     val talker = Talker(app)
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
     val micOn: Boolean get() = app.listener.available && app.micGranted()
 
     /** Speaks [prompt]; if the child says one of [labels], [onPick] gets its position. */
@@ -16,6 +17,21 @@ class AnswerEar(private val app: TalkTownState) {
     fun ask(prompt: String, lang: Lang, labels: List<List<String>>, countAloud: Boolean = false, onPick: (Int) -> Unit) {
         counting = countAloud
         app.listener.patient = countAloud
+        main.removeCallbacksAndMessages(null)
+        // As soon as the child finishes saying "They are three", take the answer without waiting for the long pause.
+        app.listener.onPartial = if (!countAloud) null else { text ->
+            main.removeCallbacksAndMessages(null)
+            main.postDelayed({
+                val n = if (counting) Coach.spokenTotal(listOf(text)) else null
+                if (n != null) {
+                    counting = false
+                    app.listener.patient = false
+                    app.listener.onPartial = null
+                    talker.cancel()
+                    onPick(labels.indexOfFirst { "$n" in it }.takeIf { it >= 0 } ?: 99)
+                }
+            }, 900)
+        }
         if (!micOn || labels.all { alts -> alts.all { it.isBlank() } }) {
             talker.say(prompt, lang, listen = false)
             return
@@ -30,7 +46,10 @@ class AnswerEar(private val app: TalkTownState) {
             val n = Coach.spokenTotal(h)
             if (n == null) talker.listen(lang, { heard(it, lang, labels, onPick) }) // still counting: keep listening
             else {
+                counting = false
+                main.removeCallbacksAndMessages(null)
                 app.listener.patient = false
+                app.listener.onPartial = null
                 onPick(labels.indexOfFirst { "$n" in it }.takeIf { it >= 0 } ?: 99)
             }
             return
@@ -40,5 +59,10 @@ class AnswerEar(private val app: TalkTownState) {
     }
 
     fun say(text: String, lang: Lang, after: () -> Unit = {}) = talker.say(text, lang, listen = false, onSpoken = after)
-    fun stop() { app.listener.patient = false; talker.cancel() }
+    fun stop() {
+        main.removeCallbacksAndMessages(null)
+        app.listener.patient = false
+        app.listener.onPartial = null
+        talker.cancel()
+    }
 }

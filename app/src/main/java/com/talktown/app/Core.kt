@@ -429,6 +429,8 @@ class Listener(private val context: Context) {
 
     /** Wait longer through pauses, for a child who is counting out loud before answering. */
     var patient = false
+    /** Told each time more words are heard, while the child is still talking. */
+    var onPartial: ((String) -> Unit)? = null
 
     /** True when the child was already talking as the mic opened (their first words were probably missed). */
     var startedEarly = false
@@ -551,6 +553,7 @@ class Listener(private val context: Context) {
                 partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull { it.isNotBlank() }?.let {
                     lastPartial = it
                     if (!Coach.isNoise(it)) partial = it
+                    onPartial?.invoke(it)
                 }
             }
             override fun onEvent(eventType: Int, params: Bundle?) {}
