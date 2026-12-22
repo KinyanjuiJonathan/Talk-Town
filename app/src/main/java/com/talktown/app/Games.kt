@@ -10,6 +10,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -447,12 +451,21 @@ fun SpellGame(app: TalkTownState, back: () -> Unit) {
     var solved by remember(lang) { mutableIntStateOf(0) }
     val w = pool[idx % pool.size]
     val word = w.text(lang).lowercase()
-    val tiles = remember(idx, lang) { word.toList().withIndex().shuffled() }
-    val chosen = remember(idx, lang) { mutableStateListOf<Int>() }
+    // Easy shows exactly the letters needed; hard hides them among extra letters on most words.
+    var hard by remember { mutableStateOf(band >= 2) }
+    var typing by remember { mutableStateOf(false) }
+    val tiles = remember(idx, lang, hard) {
+        val extra = if (hard && idx % 3 != 2) List(if (word.length <= 4) 2 else 3) { ('a'..'z').random() } else emptyList()
+        var t = (word.toList() + extra).withIndex().shuffled()
+        if (t.take(word.length).map { it.value } == word.toList()) t = t.reversed()
+        t
+    }
+    val chosen = remember(idx, lang, hard) { mutableStateListOf<Int>() }
+    var typed by remember(idx, lang, hard, typing) { mutableStateOf("") }
     var status by remember(idx, lang) { mutableIntStateOf(0) } // 0 playing, 1 right, 2 wrong
     val scope = rememberCoroutineScope()
     val cel = rememberCelebration()
-    val built = chosen.joinToString("") { k -> tiles[k].value.toString() }
+    val built = if (typing) typed else chosen.joinToString("") { k -> tiles[k].value.toString() }
 
     LaunchedEffect(idx, lang) { delay(300); app.say(w.text(lang), lang) }
     LaunchedEffect(built) {
@@ -466,7 +479,7 @@ fun SpellGame(app: TalkTownState, back: () -> Unit) {
                 status = 2
                 app.say(Grader.tryAgain(lang), lang)
                 delay(1000)
-                chosen.clear(); status = 0
+                chosen.clear(); typed = ""; status = 0
             }
         }
     }
@@ -477,6 +490,11 @@ fun SpellGame(app: TalkTownState, back: () -> Unit) {
             Column(Modifier.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (app.listener.available) TextButton(onClick = { if (app.micGranted()) voice = true else askMic() }) {
                     Text(tr("🎤 Spell with my voice", "🎤 Tamka herufi kwa sauti"), fontSize = 16.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!hard, { hard = false }, { Text(tr("🙂 Easy", "🙂 Rahisi")) })
+                    FilterChip(hard, { hard = true }, { Text(tr("💪 Hard", "💪 Ngumu")) })
+                    FilterChip(typing, { typing = !typing }, { Text(tr("⌨️ Keyboard", "⌨️ Kibodi")) })
                 }
                 Text(tr("Solved: $solved", "Umeweza: $solved"), fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.padding(top = 8.dp))
                 Text(w.emoji, fontSize = 110.sp)
@@ -497,16 +515,30 @@ fun SpellGame(app: TalkTownState, back: () -> Unit) {
                         }
                     }
                 }
+                if (typing) {
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = typed,
+                        onValueChange = { v -> if (status == 0) typed = v.lowercase().filter { it.isLetter() || it in word }.take(word.length) },
+                        singleLine = true,
+                        label = { Text(tr("Type the word here", "Andika neno hapa")) },
+                        textStyle = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(tr("The letters are mixed up below. Put them in the right order.", "Herufi zimechanganywa hapa chini. Zipange vizuri."),
+                        fontSize = 14.sp, color = Palette.Ink.copy(alpha = 0.7f), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+                }
                 Spacer(Modifier.height(22.dp))
                 // letter tiles
                 tiles.indices.chunked(5).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 5.dp)) {
                         row.forEach { k ->
-                            val used = k in chosen
+                            val used = !typing && k in chosen
                             Box(
                                 Modifier.size(56.dp).shadow(if (used) 0.dp else 5.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp))
                                     .background(if (used) Color(0xFFE2E8F0) else Palette.Orange)
-                                    .clickable(enabled = !used && status == 0) {
+                                    .clickable(enabled = !typing && !used && status == 0) {
                                         chosen.add(k)
                                         app.say(tiles[k].value.toString(), lang)
                                     },
@@ -517,7 +549,7 @@ fun SpellGame(app: TalkTownState, back: () -> Unit) {
                 }
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    FunButton(tr("⌫ Undo", "⌫ Futa"), Palette.Sea, Modifier.weight(1f), enabled = chosen.isNotEmpty() && status == 0) { chosen.removeAt(chosen.lastIndex) }
+                    FunButton(tr("⌫ Undo", "⌫ Futa"), Palette.Sea, Modifier.weight(1f), enabled = built.isNotEmpty() && status == 0) { if (typing) typed = typed.dropLast(1) else chosen.removeAt(chosen.lastIndex) }
                     FunButton(if (status == 1) tr("Next ▶", "Ijayo ▶") else tr("Skip ▶", "Ruka ▶"), Palette.Grass, Modifier.weight(1f)) { idx++ }
                 }
                 Spacer(Modifier.height(30.dp))
