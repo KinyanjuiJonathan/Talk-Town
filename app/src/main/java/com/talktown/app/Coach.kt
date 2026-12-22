@@ -176,6 +176,26 @@ object Coach {
     /** Ways a child might say a number out loud. */
     fun numLabels(n: Int): List<String> = listOf("$n", numWord(n, AppLang.lang))
 
+    private val totalPhrase = Regex("(?:they are|they're|there are|there is|there's|it is|it's|the answer is|i count|i counted|i see|i have|i got|ziko|zipo|kuna|jibu ni|nimepata|nimehesabu|ni) (.+)")
+
+    /**
+     * The total a child gives after counting, said as a sentence: "They are three", "There are 5", "Ziko nne".
+     * Counting out loud ("one, two, three") does not count as an answer, so this returns null for it.
+     */
+    fun spokenTotal(heard: List<String>): Int? {
+        for (raw in heard) {
+            val text = Grader.normalize(raw)
+            val rest = totalPhrase.findAll(text).lastOrNull()?.groupValues?.get(1) ?: continue
+            val first = rest.substringBefore(' ')
+            first.toIntOrNull()?.let { return it }
+            for (n in 100 downTo 0) for (lang in Lang.entries) {
+                val w = numWord(n, lang)
+                if (rest == w || rest.startsWith("$w ")) return n
+            }
+        }
+        return null
+    }
+
     /** Which of the choices the child said, if any. Each choice can have several accepted wordings. */
     fun matchChoice(heard: List<String>, labels: List<List<String>>): Int? {
         var best = -1

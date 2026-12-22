@@ -403,7 +403,10 @@ private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNex
         delay(300)
         when (stage) {
             0 -> ear.say(tr(lv.teachEn, lv.teachSw), lang)
-            1 -> ear.ask(q.prompt, lang, q.labels) { choose(it) }
+            1 -> if (q.board != null) ear.ask(
+                // He can count out loud for as long as he needs; the answer is taken when he says it as a sentence.
+                q.prompt + " " + tr("When you have counted, say: They are…", "Ukimaliza kuhesabu, sema: Ziko…"), lang, q.labels, countAloud = true,
+            ) { choose(it) } else ear.ask(q.prompt, lang, q.labels) { choose(it) }
             else -> {
                 val pass = score >= 6
                 if (pass) { app.progress.unlockMath(idx + 1); cel.fire() }
@@ -577,6 +580,9 @@ private fun CountBoard(b: Board, marked: SnapshotStateList<Int>, joined: Boolean
                 if (b.footer.isNotBlank()) Text(b.footer, fontSize = 34.sp)
             }
         }
-        if (!locked) Text(tr("Touch each one as you count.", "Gusa kila kimoja unapohesabu."), fontSize = 13.sp, color = Palette.Ink.copy(alpha = 0.6f))
+        if (!locked) Text(
+            tr("Touch each one as you count. Then say \"They are …\" or tap the number.", "Gusa kila kimoja unapohesabu. Kisha sema \"Ziko …\" au gusa namba."),
+            fontSize = 13.sp, color = Palette.Ink.copy(alpha = 0.6f), textAlign = TextAlign.Center,
+        )
     }
 }

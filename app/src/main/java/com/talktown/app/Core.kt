@@ -427,6 +427,9 @@ class Listener(private val context: Context) {
     private var recognizer: SpeechRecognizer? = null
     private val prefs = context.getSharedPreferences("talktown", Context.MODE_PRIVATE)
 
+    /** Wait longer through pauses, for a child who is counting out loud before answering. */
+    var patient = false
+
     /** True when the child was already talking as the mic opened (their first words were probably missed). */
     var startedEarly = false
         private set
@@ -560,8 +563,8 @@ class Listener(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             // Children pause and speak slowly: wait longer before deciding they have finished.
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, if (patient) 4000L else 1800L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, if (patient) 3500L else 1500L)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             putExtra(RecognizerIntent.EXTRA_CONFIDENCE_SCORES, true)
         }
