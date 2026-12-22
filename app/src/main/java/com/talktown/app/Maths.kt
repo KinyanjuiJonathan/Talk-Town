@@ -48,6 +48,8 @@ private class MathQ(
     var board: Board? = null
     /** True when the choices are the question itself (find the number, pick the bigger group), so they always show and must be tapped. */
     var tapOnly = false
+    /** For "which group has more": the two groups as (picture, how many). */
+    var pair: List<Pair<String, Int>>? = null
     fun with(b: Board?) = apply { board = b }
 }
 
@@ -112,7 +114,7 @@ private fun moreQ(): MathQ {
         listOf(group(e[0], a), group(e[1], b)), if (a > b) 0 else 1,
         tr("${cap(w(hi))} is more than ${w(lo)}.", "${cap(w(hi))} ni zaidi ya ${w(lo)}."),
         listOf(emptyList(), emptyList()), bigOptions = false,
-    ).apply { tapOnly = true }
+    ).apply { tapOnly = true; pair = listOf(e[0] to a, e[1] to b) }
 }
 
 private fun nextQ(steps: List<Int>, maxFirst: Int): MathQ {
@@ -374,6 +376,7 @@ private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNex
     val marked = remember(idx, round, qi) { mutableStateListOf<Int>() }
     var joined by remember(idx, round, qi) { mutableStateOf(false) }
     var teaching by remember(idx, round, qi) { mutableStateOf(false) }
+    var showExtra by remember(idx, round, qi) { mutableStateOf(false) }
     val choose: (Int) -> Unit = { i ->
         if (picked < 0 && stage == 1) {
             picked = i
@@ -384,7 +387,29 @@ private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNex
                 if (qi + 1 >= total) stage = 2 else qi++
             }
             val board = q.board
-            if (!right && board != null && board.kind != 4) {
+            val two = q.pair
+            if (!right && two != null) {
+                // Teach "more": count each group in turn, then light up the ones the bigger group has extra.
+                teaching = true
+                marked.clear()
+                val hi = maxOf(two[0].second, two[1].second)
+                val lo = minOf(two[0].second, two[1].second)
+                lateinit var count: (Int, Int, () -> Unit) -> Unit
+                count = { g, k, done ->
+                    if (k > two[g].second) done()
+                    else { marked.add(g * 100 + k - 1); ear.say(w(k), lang) { count(g, k + 1, done) } }
+                }
+                ear.say(Grader.tryAgain(lang) + " " + tr("Let's count each group. The first group:", "Tuhesabu kila kundi. Kundi la kwanza:"), lang) {
+                    count(0, 1) {
+                        ear.say(tr("The second group:", "Kundi la pili:"), lang) {
+                            count(1, 1) {
+                                showExtra = true
+                                ear.say(q.explain + " " + tr("Look at the orange ones: that group has ${w(hi - lo)} more.", "Tazama zile za rangi ya chungwa: kundi hilo lina ${w(hi - lo)} zaidi."), lang) { advance() }
+                            }
+                        }
+                    }
+                }
+            } else if (!right && board != null && board.kind != 4) {
                 // Teach by counting together: each object lights up as Kiko says its number.
                 teaching = true
                 joined = true
@@ -462,13 +487,14 @@ private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNex
                             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                                 val bd = q.board
                                 if (bd != null) CountBoard(bd, marked, joined, locked = teaching || picked >= 0) { joined = true }
-                                else Visual(q.visual, small = false)
+                                else if (q.pair == null) Visual(q.visual, small = false)
                                 Text(q.prompt, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink, textAlign = TextAlign.Center)
                                 if (picked >= 0 && picked != q.answer) Text(q.explain, fontSize = 17.sp, color = Palette.Grape, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                             }
                         }
                         Spacer(Modifier.height(10.dp))
-                        (if (showKeys) q.options else emptyList()).chunked(2).forEachIndexed { r, pair ->
+                        q.pair?.let { two -> MoreBoard(two, marked, locked = teaching || picked >= 0, picked = picked, answer = q.answer, extra = showExtra) { choose(it) } }
+                        (if (showKeys && q.pair == null) q.options else emptyList()).chunked(2).forEachIndexed { r, pair ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 pair.forEachIndexed { c, opt ->
                                     val i = r * 2 + c
@@ -586,4 +612,40 @@ private fun CountBoard(b: Board, marked: SnapshotStateList<Int>, joined: Boolean
             fontSize = 13.sp, color = Palette.Ink.copy(alpha = 0.6f), textAlign = TextAlign.Center,
         )
     }
+}
+
+/** "Which group has more?" Two big groups to touch and count, each with its own button to choose it. */
+@Composable
+private fun MoreBoard(groups: List<Pair<String, Int>>, marked: SnapshotStateList<Int>, locked: Boolean, picked: Int, answer: Int, extra: Boolean, onChoose: (Int) -> Unit) {
+    val lo = groups.minOf { it.second }
+    groups.forEachIndexed { g, (emoji, n) ->
+        val edge = when { picked < 0 -> Color.Transparent; g == answer -> Palette.Grass; g == picked -> Palette.Berry; else -> Color.Transparent }
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 6.dp).shadow(5.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(Color.White)
+                .border(5.dp, edge, RoundedCornerShape(24.dp)).padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            (0 until n).chunked(6).forEach { row ->
+                Row {
+                    row.forEach { i ->
+                        val key = g * 100 + i
+                        val on = key in marked
+                        // After counting, the ones the bigger group has extra turn orange.
+                        val spare = extra && n > lo && i >= lo
+                        val scale by animateFloatAsState(if (on || spare) 1.15f else 1f, spring(dampingRatio = 0.4f), label = "more")
+                        Box(
+                            Modifier.padding(3.dp).size(50.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape)
+                                .background(when { spare -> Palette.Orange.copy(alpha = 0.45f); on -> Palette.Grass.copy(alpha = 0.35f); else -> Color.Transparent })
+                                .border(3.dp, when { spare -> Palette.Orange; on -> Palette.Grass; else -> Color.Transparent }, CircleShape)
+                                .clickable(enabled = !locked) { if (on) marked.remove(key) else marked.add(key) },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(emoji, fontSize = 32.sp) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            FunButton(tr("👆 This group has more", "👆 Kundi hili lina vingi zaidi"), if (g == 0) Palette.Sea else Palette.Grape, Modifier.fillMaxWidth(), enabled = !locked, fontSize = 18) { onChoose(g) }
+        }
+    }
+    if (!locked) Text(tr("Touch each one to count it, then choose a group.", "Gusa kila kimoja kukihesabu, kisha chagua kundi."), fontSize = 13.sp, color = Palette.Ink.copy(alpha = 0.6f))
 }
