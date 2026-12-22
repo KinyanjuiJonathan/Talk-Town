@@ -42,6 +42,8 @@ private class MathLevel(
     val sw: String,
     val teachEn: String,
     val teachSw: String,
+    /** A step-by-step picture story that teaches the idea (picture, what Kiko says). */
+    val lesson: (() -> List<Pair<String, String>>)? = null,
     val make: () -> MathQ,
 )
 
@@ -149,11 +151,83 @@ private fun timesQ(): MathQ {
     )
 }
 
+private fun doubleQ(): MathQ {
+    val a = Random.nextInt(1, 6)
+    val e = things.random()
+    return numQ(
+        group(e, a) + "\n➕\n" + group(e, a), tr("Double ${w(a)}. How many?", "${cap(w(a))} mara mbili ni ngapi?"), 2 * a, 1, 12,
+        tr("Double ${w(a)} is ${w(2 * a)}.", "${cap(w(a))} mara mbili ni ${w(2 * a)}."),
+    )
+}
+
+private fun groupsQ(): MathQ {
+    val g = Random.nextInt(1, 4)
+    val n = Random.nextInt(1, 4)
+    val e = things.random()
+    return numQ(
+        (1..g).joinToString("   ") { e.repeat(n) },
+        tr("${cap(w(g))} groups of ${w(n)}. How many altogether?", "Makundi ${w(g)} ya ${w(n)}. Jumla ni ngapi?"), g * n, 1, 12,
+        tr("${cap(w(g))} times ${w(n)} is ${w(g * n)}.", "${cap(w(g))} mara ${w(n)} ni ${w(g * n)}."),
+    )
+}
+
+private fun shareQ(): MathQ {
+    val k = if (Random.nextInt(4) == 0) 3 else 2
+    val each = Random.nextInt(1, if (k == 2) 5 else 3)
+    val total = k * each
+    val friends = if (k == 2) "wawili" else "watatu"
+    return numQ(
+        group("🍬", total) + "\n" + (1..k).joinToString("  ") { "🧒" },
+        tr("Share ${w(total)} between ${w(k)} friends. How many does each friend get?", "Gawa ${w(total)} kwa marafiki $friends. Kila mmoja anapata ngapi?"),
+        each, 1, 6,
+        tr("${cap(w(total))} shared by ${w(k)} is ${w(each)} each.", "${cap(w(total))} kugawanya kwa ${w(k)} ni ${w(each)} kila mmoja."),
+    )
+}
+
+// ---- Picture stories that teach each idea, one small step at a time
+
+private fun countLesson(max: Int) = (1..max).map { k -> group("🍎", k) to tr("${cap(w(k))}.", "${cap(w(k))}.") } +
+    listOf(group("🍎", max) to tr("Let's count them: ${countAloud(max)}!", "Tuhesabu: ${countAloud(max)}!"))
+
+private fun addLesson() = listOf(
+    "🍎🍎" to tr("Here are two apples.", "Hapa kuna matufaha mawili."),
+    "🍎🍎  ➕  🍎" to tr("One more apple comes.", "Tufaha moja zaidi linakuja."),
+    "🍎🍎🍎" to tr("Now count them all: one, two, three. Two and one make three!", "Sasa hesabu yote: moja, mbili, tatu. Mbili na moja ni tatu!"),
+    "2 + 1 = 3" to tr("We write it like this: two plus one equals three.", "Tunaandika hivi: mbili jumlisha moja ni tatu."),
+)
+
+private fun subLesson() = listOf(
+    "🍌🍌🍌" to tr("Here are three bananas.", "Hapa kuna ndizi tatu."),
+    "🍌🍌🍌  ➖  🍌" to tr("The monkey eats one banana.", "Tumbili anakula ndizi moja."),
+    "🍌🍌" to tr("Count what is left: one, two. Three take away one leaves two!", "Hesabu zilizobaki: moja, mbili. Tatu ukitoa moja ni mbili!"),
+    "3 − 1 = 2" to tr("We write it like this: three minus one equals two.", "Tunaandika hivi: tatu kutoa moja ni mbili."),
+)
+
+private fun doubleLesson() = listOf(
+    "⭐⭐" to tr("Here are two stars.", "Hapa kuna nyota mbili."),
+    "⭐⭐   ⭐⭐" to tr("Double means the same again: two more stars.", "Mara mbili ni ileile tena: nyota mbili zaidi."),
+    "⭐⭐⭐⭐" to tr("Count them: one, two, three, four. Double two is four!", "Hesabu: moja, mbili, tatu, nne. Mbili mara mbili ni nne!"),
+)
+
+private fun groupsLesson() = listOf(
+    "🍪🍪" to tr("This is one group of two biscuits.", "Hili ni kundi moja la biskuti mbili."),
+    "🍪🍪   🍪🍪" to tr("Now there are two groups of two.", "Sasa kuna makundi mawili ya mbili."),
+    "🍪🍪   🍪🍪   🍪🍪" to tr("Three groups of two. Count them all: six!", "Makundi matatu ya mbili. Hesabu zote: sita!"),
+    "3 × 2 = 6" to tr("We say: three times two is six.", "Tunasema: tatu mara mbili ni sita."),
+)
+
+private fun shareLesson() = listOf(
+    "🍬🍬🍬🍬" to tr("Here are four sweets.", "Hapa kuna pipi nne."),
+    "🧒   🧒" to tr("Two friends want to share them fairly.", "Marafiki wawili wanataka kugawana sawa."),
+    "🧒🍬🍬   🧒🍬🍬" to tr("One for you, one for you, until they are all gone. Each friend gets two!", "Moja kwako, moja kwako, hadi ziishe. Kila rafiki anapata mbili!"),
+    "4 ÷ 2 = 2" to tr("We say: four shared by two is two.", "Tunasema: nne kugawanya kwa mbili ni mbili."),
+)
+
 private val levels = listOf(
     MathLevel("🍎", "Count to 3", "Hesabu hadi 3", "Numbers tell us how many. Touch each one and count: one, two, three!",
-        "Namba hutuambia ni ngapi. Gusa kila kimoja na uhesabu: moja, mbili, tatu!") { countQ(3) },
+        "Namba hutuambia ni ngapi. Gusa kila kimoja na uhesabu: moja, mbili, tatu!", lesson = { countLesson(3) }) { countQ(3) },
     MathLevel("🖐️", "Count to 5", "Hesabu hadi 5", "You have five fingers on one hand. Let's count to five!",
-        "Una vidole vitano kwenye mkono mmoja. Tuhesabu hadi tano!") { countQ(5) },
+        "Una vidole vitano kwenye mkono mmoja. Tuhesabu hadi tano!", lesson = { countLesson(5) }) { countQ(5) },
     MathLevel("🔟", "Count to 10", "Hesabu hadi 10", "Two hands have ten fingers. Let's count all the way to ten!",
         "Mikono miwili ina vidole kumi. Tuhesabu hadi kumi!") { countQ(10) },
     MathLevel("🔎", "Know your numbers", "Zijue namba", "Every number has its own shape. Listen, then find the number I say.",
@@ -163,11 +237,17 @@ private val levels = listOf(
     MathLevel("➡️", "What comes next?", "Nini kinafuata?", "Numbers go in order: one, two, three, four. Which number comes next?",
         "Namba hufuatana: moja, mbili, tatu, nne. Namba ipi inafuata?") { nextQ(listOf(1), 7) },
     MathLevel("➕", "Adding with pictures", "Kujumlisha kwa picha", "Adding means putting together. Two apples and one more apple make three apples.",
-        "Kujumlisha ni kuweka pamoja. Matufaha mawili na moja zaidi ni matatu.") { addQ(5, true) },
+        "Kujumlisha ni kuweka pamoja. Matufaha mawili na moja zaidi ni matatu.", lesson = { addLesson() }) { addQ(5, true) },
+    MathLevel("➖", "Taking away with pictures", "Kutoa kwa picha", "Taking away means some go. Three apples, eat one, and two are left.",
+        "Kutoa ni kuondoa baadhi. Matufaha matatu, ukila moja, yanabaki mawili.", lesson = { subLesson() }) { subQ(5, true) },
+    MathLevel("👯", "Doubles", "Mara mbili", "Double means the same number again. Double one is two. Double two is four.",
+        "Mara mbili ni kuongeza idadi ileile tena. Moja mara mbili ni mbili. Mbili mara mbili ni nne.", lesson = { doubleLesson() }) { doubleQ() },
+    MathLevel("✖️", "Groups of (times)", "Makundi (kuzidisha)", "Times means groups of. Two groups of two sweets is four sweets.",
+        "Kuzidisha ni makundi. Makundi mawili ya pipi mbili ni pipi nne.", lesson = { groupsLesson() }) { groupsQ() },
+    MathLevel("➗", "Sharing (dividing)", "Kugawa", "Dividing means sharing fairly, so everyone gets the same.",
+        "Kugawa ni kugawana sawa, ili kila mmoja apate idadi sawa.", lesson = { shareLesson() }) { shareQ() },
     MathLevel("➕", "Adding to 10", "Kujumlisha hadi 10", "Now we add bigger numbers. Count the first group, then keep counting the second.",
         "Sasa tunajumlisha namba kubwa zaidi. Hesabu kundi la kwanza, kisha endelea na la pili.") { addQ(10, Random.nextBoolean()) },
-    MathLevel("➖", "Taking away with pictures", "Kutoa kwa picha", "Taking away means some go. Three apples, eat one, and two are left.",
-        "Kutoa ni kuondoa baadhi. Matufaha matatu, ukila moja, yanabaki mawili.") { subQ(5, true) },
     MathLevel("➖", "Taking away to 10", "Kutoa hadi 10", "Start with the big number and count back to take away.",
         "Anza na namba kubwa, kisha hesabu kurudi nyuma ili kutoa.") { subQ(10, Random.nextBoolean()) },
     MathLevel("🔺", "Shapes", "Maumbo", "Shapes are all around us. A ball is a circle. A roof can be a triangle.",
@@ -180,14 +260,14 @@ private val levels = listOf(
         "Hesabu kurudi nyuma kutoka namba kubwa ili kupata kinachobaki.") { subQ(20, false) },
     MathLevel("🦘", "Counting in 2s, 5s and 10s", "Kuhesabu kwa 2, 5 na 10", "We can count in jumps! Two, four, six. Five, ten, fifteen. Ten, twenty, thirty.",
         "Tunaweza kuhesabu kwa kuruka! Mbili, nne, sita. Tano, kumi, kumi na tano. Kumi, ishirini, thelathini.") { nextQ(listOf(2, 5, 10), 3) },
-    MathLevel("✖️", "Groups of (times)", "Makundi (kuzidisha)", "Times means groups of. Three groups of two apples is six apples.",
+    MathLevel("✖️", "Times with 2, 5 and 10", "Kuzidisha kwa 2, 5 na 10", "Times means groups of. Three groups of two apples is six apples.",
         "Kuzidisha ni makundi. Makundi matatu ya matufaha mawili ni matufaha sita.") { timesQ() },
 )
 
 private val stageNames = mapOf(
     0 to ("🌱 Start here" to "🌱 Anza hapa"),
-    6 to ("🌿 Adding and taking away" to "🌿 Kujumlisha na kutoa"),
-    11 to ("🌳 Bigger numbers" to "🌳 Namba kubwa"),
+    6 to ("🌿 Adding, taking away, groups and sharing" to "🌿 Kujumlisha, kutoa, makundi na kugawa"),
+    14 to ("🌳 Bigger numbers" to "🌳 Namba kubwa"),
 )
 
 @Composable
@@ -256,7 +336,8 @@ private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNex
     var score by remember(idx) { mutableIntStateOf(0) }
     var picked by remember(idx) { mutableIntStateOf(-1) }
     val ear = remember(idx) { AnswerEar(app) }
-    val examples = remember(idx) { List(3) { lv.make() } }
+    val steps = remember(idx) { lv.lesson?.invoke() ?: List(3) { lv.make() }.map { it.visual to it.explain } }
+    var step by remember(idx) { mutableIntStateOf(0) }
     val qs = remember(idx, round) { List(total) { lv.make() } }
     val cel = rememberCelebration()
     DisposableEffect(idx) { onDispose { ear.stop() } }
@@ -303,16 +384,27 @@ private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNex
                     0 -> {
                         Kiko(tr(lv.teachEn, lv.teachSw))
                         Spacer(Modifier.height(12.dp))
-                        examples.forEach { ex ->
-                            WhiteCard(Modifier.fillMaxWidth().padding(vertical = 5.dp).clickable { app.say(ex.explain, lang) }) {
+                        // The story appears one step at a time; tap a step to hear it again.
+                        steps.take(step).forEachIndexed { n, st ->
+                            WhiteCard(Modifier.fillMaxWidth().padding(vertical = 5.dp).clickable { app.say(st.second, lang) }) {
                                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Visual(ex.visual, small = true)
-                                    Text("🔊 " + ex.explain, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, textAlign = TextAlign.Center)
+                                    Text(tr("Step ${n + 1}", "Hatua ${n + 1}"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.Orange)
+                                    Visual(st.first, small = true)
+                                    Text("🔊 " + st.second, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, textAlign = TextAlign.Center)
                                 }
                             }
                         }
                         Spacer(Modifier.height(14.dp))
-                        FunButton(tr("I'm ready! Let's practise ▶", "Niko tayari! Tujizoeze ▶"), Palette.Grass, Modifier.fillMaxWidth()) { stage = 1 }
+                        if (step < steps.size) {
+                            FunButton(if (step == 0) tr("Show me ▶", "Nionyeshe ▶") else tr("Next step ▶", "Hatua inayofuata ▶"), Palette.Orange, Modifier.fillMaxWidth()) {
+                                step++
+                                ear.say(steps[step - 1].second, lang)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            TextButton(onClick = { stage = 1 }) { Text(tr("Skip to practice", "Ruka hadi mazoezi"), fontSize = 15.sp) }
+                        } else {
+                            FunButton(tr("I'm ready! Let's practise ▶", "Niko tayari! Tujizoeze ▶"), Palette.Grass, Modifier.fillMaxWidth()) { stage = 1 }
+                        }
                     }
                     1 -> {
                         LinearProgressIndicator(progress = { qi.toFloat() / total }, modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(50)),

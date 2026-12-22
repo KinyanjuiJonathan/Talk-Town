@@ -257,6 +257,9 @@ private fun FloatingBubble(emoji: String, index: Int, popped: Boolean, wrong: Bo
 
 @Composable
 fun SpellGame(app: TalkTownState, back: () -> Unit) {
+    var voice by remember { mutableStateOf(app.listener.available && app.micGranted()) }
+    if (voice) { VoiceSpellGame(app, back) { voice = false }; return }
+    val askMic = rememberMicRequest { ok -> if (ok) voice = true }
     val lang = AppLang.lang
     val band = app.progress.ageBand
     val pool = remember(lang) { Words.spellable(lang, band).shuffled() }
@@ -292,6 +295,9 @@ fun SpellGame(app: TalkTownState, back: () -> Unit) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             ScreenHeader(tr("Spell It!", "Tamka Herufi!"), "🔤", back, app.progress.stars)
             Column(Modifier.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (app.listener.available) TextButton(onClick = { if (app.micGranted()) voice = true else askMic() }) {
+                    Text(tr("🎤 Spell with my voice", "🎤 Tamka herufi kwa sauti"), fontSize = 16.sp)
+                }
                 Text(tr("Solved: $solved", "Umeweza: $solved"), fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.padding(top = 8.dp))
                 Text(w.emoji, fontSize = 110.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {

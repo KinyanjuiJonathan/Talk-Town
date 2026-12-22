@@ -377,7 +377,8 @@ private class ChatController(val app: TalkTownState, val chat: Chat) {
             val st = if (whole) 3 else 2
             bubbles.add(Bubble(false, said, st))
             best = maxOf(best, st)
-            val warm = if (open) FreeTalk.reaction(h, lang)
+            val warm = if (open && FreeTalk.isChoice(tn.ask)) t("Good choice! ", "Chaguo zuri! ") + FreeTalk.reaction(h, lang)
+            else if (open) FreeTalk.reaction(h, lang)
             else (Grader.praise(lang) + " " + Coach.reaction(tn.slot, lang, app.progress)).trim()
             val line = if (!whole && !open) warm + " " + t("You can also say: ", "Unaweza pia kusema: ") + m else warm
             kiko(line, false) { advance() }
@@ -595,8 +596,12 @@ private class SayItController(val app: TalkTownState) {
     private var awarded = 0
     private var attempts = 0
 
+    /** Easy and hard sentences, mixed. */
+    val sentences = FreeTalk.sentences(lang, app.progress)
+    val hard: Boolean get() = sentence && sentences[idx % sentences.size].second
+
     val word: Word get() = pool[idx % pool.size]
-    val target: String get() = if (sentence) word.example(lang) else word.text(lang)
+    val target: String get() = if (sentence) sentences[idx % sentences.size].first else word.text(lang)
     private val answers: List<String> get() = if (sentence) listOf(target) else word.answers(lang)
 
     fun begin() {
@@ -612,7 +617,7 @@ private class SayItController(val app: TalkTownState) {
         stars = st
         feedback = tr("I heard: ", "Nimesikia: ") + "\"${h.first()}\""
         if (st > awarded) { app.progress.addStars(st - awarded); awarded = st }
-        if (st >= 2) app.progress.learn(word.id)
+        if (st >= 2 && !sentence) app.progress.learn(word.id)
         when {
             st == 3 -> { onWin(); talker.say(Grader.praise(lang), lang, false, onSpoken = { next() }) }
             attempts >= 3 || (st == 2 && attempts >= 2) -> talker.say(Grader.praise(lang), lang, false, onSpoken = { next() })
@@ -661,7 +666,11 @@ fun SayItScreen(app: TalkTownState, back: () -> Unit) {
                 Spacer(Modifier.height(14.dp))
                 WhiteCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(w.emoji, fontSize = 110.sp)
+                        if (ctl.sentence) {
+                            Text("💬", fontSize = 70.sp)
+                            Text(if (ctl.hard) tr("⭐⭐⭐ Hard", "⭐⭐⭐ Ngumu") else tr("⭐ Easy", "⭐ Rahisi"), fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold, color = if (ctl.hard) Palette.Berry else Palette.Grass)
+                        } else Text(w.emoji, fontSize = 110.sp)
                         Text(target, fontSize = if (ctl.sentence) 24.sp else 40.sp, fontWeight = FontWeight.ExtraBold,
                             color = Palette.Ink, textAlign = TextAlign.Center)
                         if (ctl.stars > 0) StarsEarned(ctl.stars)

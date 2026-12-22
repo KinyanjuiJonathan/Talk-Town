@@ -34,6 +34,20 @@ What did you do this morning?|I brushed my teeth and had breakfast.
 What is the weather like today?|It is sunny today.|Do you like that weather?|Yes, I like sunny days.
 What is the funniest animal?|The monkey is the funniest.|Why is it funny?|Because it jumps and makes faces.
 What would you like to learn next?|I would like to learn to swim.
+Do you like cats or dogs?|I like dogs.|Why do you like them?|Because they are friendly.
+Would you rather swim in the sea or climb a mountain?|I would rather swim in the sea.|Why?|Because I love water.
+Which is better, rice or chapati?|Chapati is better.
+Do you want to play inside or outside today?|I want to play outside.|What will you play?|I will play football.
+Would you rather be a bird or a fish?|I would rather be a bird.|What would you do?|I would fly high in the sky.
+Which do you like more, mornings or evenings?|I like mornings more.
+Would you rather have a red ball or a blue ball?|I would rather have a red ball.
+Is it better to walk or to ride a bicycle?|It is better to ride a bicycle.|Why?|Because it is faster.
+Would you rather eat a mango or a banana?|I would rather eat a mango.
+Do you like sunny days or rainy days?|I like sunny days.|What do you do on those days?|I play outside.
+Would you rather read a story or sing a song?|I would rather read a story.
+Your friend is sad. Do you play alone or sit with your friend?|I sit with my friend.|What do you say to your friend?|I say, are you all right?
+You find a toy that is not yours. Do you keep it or give it back?|I give it back.|Why?|Because it is not mine.
+Would you rather visit the farm or the city?|I would rather visit the farm.
 """
     private const val SW = """
 Unapenda mchezo gani zaidi?|Ninapenda mchezo wa mpira.|Unacheza na nani?|Ninacheza na marafiki zangu.
@@ -64,6 +78,20 @@ Ulifanya nini leo asubuhi?|Nilipiga mswaki na kunywa chai.
 Hali ya hewa ikoje leo?|Leo kuna jua.|Unaipenda hali hiyo?|Ndiyo, ninapenda siku za jua.
 Mnyama gani anachekesha zaidi?|Tumbili anachekesha zaidi.|Kwa nini anachekesha?|Kwa sababu anaruka na kufanya vituko.
 Ungependa kujifunza nini tena?|Ningependa kujifunza kuogelea.
+Unapenda paka au mbwa?|Ninapenda mbwa.|Kwa nini unawapenda?|Kwa sababu ni marafiki wazuri.
+Ungependa kuogelea baharini au kupanda mlima?|Ningependa kuogelea baharini.|Kwa nini?|Kwa sababu ninapenda maji.
+Kipi ni bora, wali au chapati?|Chapati ni bora.
+Unataka kucheza ndani au nje leo?|Ninataka kucheza nje.|Utacheza nini?|Nitacheza mpira.
+Ungependa kuwa ndege au samaki?|Ningependa kuwa ndege.|Ungefanya nini?|Ningeruka juu angani.
+Unapenda asubuhi au jioni zaidi?|Ninapenda asubuhi zaidi.
+Ungependa mpira mwekundu au wa bluu?|Ningependa mpira mwekundu.
+Ni bora kutembea au kuendesha baiskeli?|Ni bora kuendesha baiskeli.|Kwa nini?|Kwa sababu ni haraka zaidi.
+Ungependa kula embe au ndizi?|Ningependa kula embe.
+Unapenda siku za jua au siku za mvua?|Ninapenda siku za jua.|Unafanya nini siku hizo?|Ninacheza nje.
+Ungependa kusoma hadithi au kuimba wimbo?|Ningependa kusoma hadithi.
+Rafiki yako ana huzuni. Unacheza peke yako au unakaa naye?|Ninakaa naye.|Unamwambia nini?|Ninamwambia, uko salama?
+Umeokota kichezeo kisicho chako. Unabaki nacho au unakirudisha?|Ninakirudisha.|Kwa nini?|Kwa sababu si changu.
+Ungependa kutembelea shamba au mji?|Ningependa kutembelea shamba.
 """
 
     /** Question groups in a fresh random order. Each group is a question and, sometimes, its follow-up. */
@@ -168,6 +196,95 @@ Ungependa kujifunza nini tena?|Ningependa kujifunza kuogelea.
     private val enWarm = listOf("I love that!", "How interesting!", "That sounds fun!", "Really? That's wonderful!", "Good thinking!", "Thank you for telling me!")
     private val swWarm = listOf("Ninapenda hiyo!", "Inavutia sana!", "Hiyo inafurahisha!", "Kweli? Vizuri sana!", "Umefikiri vizuri!", "Asante kwa kuniambia!")
     private val chatty = setOf("Animals", "Food", "Family", "Nature", "Transport", "School", "Clothes")
+
+    /** True for "this or that" questions, where the child has to decide. */
+    fun isChoice(ask: String): Boolean = ask.contains(" or ") || ask.contains(" au ")
+
+    // Sentences for Say It!: text | E (easy) or H (hard)
+    private const val EN_SENT = """
+I am happy.|E
+The sun is hot.|E
+I like my school.|E
+This is my book.|E
+The cat is small.|E
+I can jump.|E
+Please help me.|E
+I see a red car.|E
+It is time to eat.|E
+Good morning, teacher.|E
+I have two hands.|E
+The dog can run.|E
+We play outside.|E
+Thank you very much.|E
+My name is {name}.|E
+May I have a glass of water, please?|H
+Yesterday we visited my grandmother.|H
+I would like to play outside with my friends.|H
+The big brown dog is running in the garden.|H
+Can you help me find my blue shoes?|H
+My favourite animal is the tall giraffe.|H
+I brush my teeth every morning and every night.|H
+Excuse me, where is the library?|H
+We are going to the market to buy some fruit.|H
+I am sorry, I did not mean to do that.|H
+Tomorrow I will read a story to my little sister.|H
+The children are singing a beautiful song.|H
+Could you say that again, please?|H
+I wash my hands before I eat my food.|H
+She sells fresh vegetables at the market.|H
+"""
+    private const val SW_SENT = """
+Nina furaha.|E
+Jua ni kali.|E
+Ninapenda shule yangu.|E
+Hiki ni kitabu changu.|E
+Paka ni mdogo.|E
+Ninaweza kuruka.|E
+Tafadhali nisaidie.|E
+Ninaona gari jekundu.|E
+Ni wakati wa kula.|E
+Habari za asubuhi, mwalimu.|E
+Nina mikono miwili.|E
+Mbwa anakimbia.|E
+Tunacheza nje.|E
+Asante sana.|E
+Jina langu ni {name}.|E
+Tafadhali, naomba glasi ya maji.|H
+Jana tulimtembelea bibi yangu.|H
+Ningependa kucheza nje na marafiki zangu.|H
+Mbwa mkubwa wa kahawia anakimbia bustanini.|H
+Unaweza kunisaidia kutafuta viatu vyangu vya bluu?|H
+Mnyama ninayempenda zaidi ni twiga mrefu.|H
+Ninapiga mswaki kila asubuhi na kila usiku.|H
+Samahani, maktaba iko wapi?|H
+Tunaenda sokoni kununua matunda.|H
+Samahani, sikukusudia kufanya hivyo.|H
+Kesho nitamsomea dada yangu mdogo hadithi.|H
+Watoto wanaimba wimbo mzuri.|H
+Tafadhali, unaweza kurudia?|H
+Ninanawa mikono kabla ya kula chakula.|H
+Anauza mboga mbichi sokoni.|H
+"""
+
+    /** Practice sentences with easy and hard ones mixed: (sentence, isHard). */
+    fun sentences(lang: Lang, progress: Progress): List<Pair<String, Boolean>> {
+        val rows = (if (lang == Lang.SW) SW_SENT else EN_SENT).lines().map { it.trim() }.filter { it.isNotEmpty() }.map {
+            val p = it.split("|")
+            Coach.render(p[0], lang, progress) to (p.getOrNull(1) == "H")
+        }
+        val fromWords = Words.forAge(progress.ageBand).shuffled().take(30).map { it.example(lang) to (it.example(lang).split(" ").size > 5) }
+        val easy = (rows + fromWords).filter { !it.second }.shuffled()
+        val hard = (rows + fromWords).filter { it.second }.shuffled()
+        // easy, easy, hard, easy, easy, hard…
+        val out = mutableListOf<Pair<String, Boolean>>()
+        var e = 0
+        var h = 0
+        while (e < easy.size || h < hard.size) {
+            repeat(2) { if (e < easy.size) out += easy[e++] }
+            if (h < hard.size) out += hard[h++]
+        }
+        return out
+    }
 
     /** Kiko's warm reply to an open answer. If the child mentioned a word Kiko knows, he talks about it. */
     fun reaction(heard: List<String>, lang: Lang): String {

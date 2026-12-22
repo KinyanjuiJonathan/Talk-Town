@@ -156,6 +156,7 @@ private fun ParentPanel(app: TalkTownState, go: (Screen) -> Unit) {
             val words = Words.all.size
             Stat("Stars earned", "⭐ ${p.stars}")
             Stat("Maths level reached", "${p.mathUnlocked + 1}")
+            TextButton(onClick = { p.unlockMath(99) }) { Text("Open all maths levels") }
             Stat("Stickers", "🌟 ${p.stickers}")
             Stat("Daily streak", "🔥 ${p.streak} days")
             Stat("Words mastered", "${p.learned.size} / $words")
