@@ -350,7 +350,7 @@ private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNex
             picked = i
             val right = i == q.answer
             if (right) score++
-            ear.say(if (right) Grader.praise(lang) else tr("Let's see. ", "Tuone. ") + q.explain, lang) {
+            ear.say(if (right) Grader.praise(lang) else Grader.tryAgain(lang) + " " + q.explain, lang) {
                 picked = -1
                 if (qi + 1 >= total) stage = 2 else qi++
             }

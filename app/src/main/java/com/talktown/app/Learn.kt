@@ -390,7 +390,7 @@ private class ChatController(val app: TalkTownState, val chat: Chat) {
             offerChoice = true
             kiko(t("Well tried! Shall we try again, or move on? Say \"again\" or \"next\".",
                 "Umejaribu vizuri! Tujaribu tena, au tuendelee? Sema \"tena\" au \"endelea\"."), listen = true)
-        } else correct(t("Not quite. Let's try again! You can say:", "Si sawa kabisa. Tujaribu tena! Unaweza kusema:"), said)
+        } else correct(Grader.tryAgain(lang) + " " + t("You can say:", "Unaweza kusema:"), said)
     }
 
     /** The child is quiet: Kiko gently encourages now and then, but the mic stays open. */
@@ -411,7 +411,7 @@ private class ChatController(val app: TalkTownState, val chat: Chat) {
             offerChoice = true
         } else {
             bubbles.add(Bubble(false, choice, 0))
-            correct(t("Hmm, that doesn't quite fit. The answer is:", "Hmm, hilo halifai. Jibu ni:"), null)
+            correct(Grader.tryAgain(lang) + " " + t("The answer is:", "Jibu ni:"), null)
         }
     }
 
@@ -908,7 +908,7 @@ private fun StoryReader(app: TalkTownState, story: Story, onExit: () -> Unit) {
                             if (picked >= 0) return@OptionTile
                             picked = i
                             if (i == q.answer) { correct += 1; app.say(Grader.praise(lang), lang) }
-                            else app.say(tr("Not quite!", "Si sahihi!"), lang)
+                            else app.say(Grader.tryAgain(lang), lang)
                             scope.launch { delay(1500); picked = -1; qIdx += 1 }
                         }
                     }

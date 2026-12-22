@@ -189,7 +189,8 @@ private fun AnimalQuiz(app: TalkTownState, onExit: () -> Unit) {
             picked = i
             val right = i == q.answer
             if (right) score++
-            ear.say(if (right) "${Grader.praise(lang)} ${q.teach}" else tr("It is the ${q.options[q.answer].name}. ", "Ni ${q.options[q.answer].name}. ") + q.teach, lang) {
+            // A right answer just gets praise; the explanation is only for a wrong one.
+            ear.say(if (right) Grader.praise(lang) else Grader.tryAgain(lang) + " " + tr("It is the ${q.options[q.answer].name}. ", "Ni ${q.options[q.answer].name}. ") + q.teach, lang) {
                 picked = -1
                 if (qi + 1 >= total) done = true else qi++
             }
@@ -226,7 +227,7 @@ private fun AnimalQuiz(app: TalkTownState, onExit: () -> Unit) {
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(q.big, fontSize = 96.sp)
                             Text(q.prompt, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink, textAlign = TextAlign.Center)
-                            if (picked >= 0) Text(q.teach, fontSize = 16.sp, color = Palette.Grape, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                            if (picked >= 0 && picked != q.answer) Text(q.teach, fontSize = 16.sp, color = Palette.Grape, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                         }
                     }
                     Spacer(Modifier.height(10.dp))

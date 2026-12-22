@@ -71,6 +71,7 @@ class TalkTownState(val context: Context) {
     var update by mutableStateOf<UpdateInfo?>(null)
 
     init {
+        Grader.childName = progress.name
         speaker.preferred = progress.loadVoices()
     }
 
@@ -197,6 +198,7 @@ class Progress(context: Context) {
     val stickers: Int get() = stars / 10
 
     fun saveProfile() {
+        Grader.childName = name
         p.edit().putBoolean("onboarded", onboarded).putBoolean("setupDone", setupDone)
             .putString("name", name).putString("avatar", avatar)
             .putInt("age", ageBand).putInt("focus", focus).putFloat("rate", speechRate)
@@ -920,11 +922,50 @@ object Grader {
         }
     }
 
-    fun praise(lang: Lang): String = if (lang == Lang.EN)
-        listOf("Brilliant!", "Super!", "Well done!", "Fantastic!", "Amazing!", "Spot on!").random()
-    else listOf("Hongera!", "Vizuri sana!", "Safi sana!", "Hodari!", "Umeweza!").random()
+    /** The child's name, so Kiko can use it now and then. */
+    var childName = ""
 
-    fun tryAgain(lang: Lang): String = if (lang == Lang.EN)
-        listOf("Good try!", "Nearly there!", "Nice effort!").random()
-    else listOf("Jaribu tena!", "Karibu kabisa!", "Jitihada nzuri!").random()
+    private val enPraise = listOf(
+        "Brilliant!", "Super!", "Well done!", "Fantastic!", "Amazing!", "Spot on!", "Excellent!", "Great job!", "You got it!",
+        "Wonderful!", "Perfect!", "That's right!", "Lovely!", "Top marks!", "Superb!", "Hooray!", "Clever you!", "Nicely done!",
+        "You're a star!", "Terrific!", "Exactly right!", "Wow, well done!", "Good thinking!", "You did it!", "Marvellous!",
+        "Smashing!", "High five!", "I'm so proud of you!", "Keep it up!", "That was great!", "Yes, that's it!", "What a clever answer!",
+    )
+    private val swPraise = listOf(
+        "Hongera!", "Vizuri sana!", "Safi sana!", "Hodari!", "Umeweza!", "Kazi nzuri!", "Sawa kabisa!", "Barabara!", "Umepatia!",
+        "Ajabu!", "Wewe ni hodari sana!", "Bora kabisa!", "Umefanya vizuri!", "Ndiyo hivyo!", "Sahihi kabisa!", "Endelea hivyo!",
+        "Nimefurahi sana!", "Una akili sana!", "Vema sana!", "Kongole!", "Umenifurahisha!", "Hivyo ndivyo!", "Safi kabisa!",
+        "Jibu zuri sana!", "Umejitahidi sana!", "Nakupongeza!",
+    )
+    private val enTry = listOf(
+        "Good try!", "Nearly there!", "Nice effort!", "So close!", "Not quite. Have another go!", "Almost!", "Don't worry, try again!",
+        "Let's try once more!", "You can do it!", "Keep trying!", "Good thinking, but not quite!", "Oops, let's look again!",
+        "That was a brave try!", "Nearly! One more go!", "It's all right to make mistakes!", "Take your time and try again!",
+        "Hmm, not this time!", "Let's work it out together!", "Close! Listen once more!", "No problem, we'll get it!",
+    )
+    private val swTry = listOf(
+        "Jaribu tena!", "Karibu kabisa!", "Jitihada nzuri!", "Usijali, jaribu tena!", "Bado kidogo tu!", "Umekaribia!",
+        "Hebu tujaribu tena!", "Si mbaya, jaribu tena!", "Polepole, utaweza!", "Usikate tamaa!", "Tujaribu pamoja!", "Karibu upate!",
+        "Fikiri tena kidogo!", "Ni sawa kukosea, jaribu tena!", "Jaribio zuri!", "Hapana shida, tutaweza!", "Sikiliza tena kidogo!",
+    )
+    private val recent = ArrayDeque<String>()
+
+    /** Picks a line that has not been used in the last few turns, so Kiko does not repeat himself. */
+    private fun fresh(options: List<String>): String {
+        val pick = options.filter { it !in recent }.ifEmpty { options }.random()
+        recent.addLast(pick)
+        while (recent.size > 12) recent.removeFirst()
+        return pick
+    }
+
+    /** Adds the child's name to about one line in four. */
+    private fun personal(line: String): String {
+        if (childName.isBlank() || (0..3).random() != 0) return line
+        val end = line.last()
+        return if (end == '!' || end == '.') line.dropLast(1) + ", $childName$end" else "$line, $childName!"
+    }
+
+    fun praise(lang: Lang): String = personal(fresh(if (lang == Lang.EN) enPraise else swPraise))
+
+    fun tryAgain(lang: Lang): String = personal(fresh(if (lang == Lang.EN) enTry else swTry))
 }
