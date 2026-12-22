@@ -1,6 +1,10 @@
 package com.talktown.app
 
 import androidx.compose.animation.core.*
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -17,7 +21,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -180,8 +190,12 @@ fun BubblePopGame(app: TalkTownState, back: () -> Unit) {
     var game by remember { mutableIntStateOf(0) }
     var round by remember(game) { mutableIntStateOf(0) }
     var score by remember(game) { mutableIntStateOf(0) }
-    val rounds = 8
-    val count = when (app.progress.ageBand) { 0 -> 3; 1 -> 4; else -> 6 }
+    var bonus by remember(game) { mutableIntStateOf(0) }
+    var party by remember(game) { mutableStateOf(false) }
+    val rounds = 10
+    val partyEvery = 4
+    val count = when (app.progress.ageBand) { 0 -> 4; 1 -> 6; else -> 9 }
+    DisposableEffect(Unit) { PopSound.load(); onDispose { PopSound.release() } }
     val options = remember(game, round, lang) { gamePool(app.progress.ageBand).shuffled().take(count) }
     val target = remember(options) { options.random() }
     var popped by remember(game, round) { mutableIntStateOf(-1) }
@@ -190,13 +204,15 @@ fun BubblePopGame(app: TalkTownState, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     val prompt = if (lang == Lang.EN) "Pop the ${target.en}!" else "Pasua ${target.sw}!"
 
-    LaunchedEffect(game, round, lang) { delay(350); if (round < rounds) app.say(prompt, lang) }
+    LaunchedEffect(game, round, lang, party) { delay(350); if (round < rounds && !party) app.say(prompt, lang) }
 
     SkyBackground(top = Color(0xFF7FD6FF), bottom = Color(0xFFE5F8FF)) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader(tr("Bubble Pop", "Pasua Mapovu"), "🫧", back, app.progress.stars)
             if (round >= rounds) {
-                GameDone(app, "🫧", if (lang == Lang.EN) "Pop-tastic!" else "Hodari sana!", score, { game++ }, back)
+                GameDone(app, "🫧", if (lang == Lang.EN) "Pop-tastic!" else "Hodari sana!", score + bonus, { game++ }, back)
+            } else if (party) {
+                BalloonParty(app, 20) { n -> bonus += (n / 10).coerceIn(1, 3); party = false; round++ }
             } else Column(Modifier.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(10.dp))
                 Text(prompt, fontSize = 30.sp, fontWeight = FontWeight.Black, color = Palette.Ink, textAlign = TextAlign.Center)
@@ -205,18 +221,23 @@ fun BubblePopGame(app: TalkTownState, back: () -> Unit) {
                     Spacer(Modifier.width(10.dp))
                     SpeakChip(app, prompt, lang)
                 }
-                Spacer(Modifier.height(16.dp))
+                // Balloons fill up as he gets bubbles right first time; a full row starts the balloon party.
+                Text("🎈".repeat(score % partyEvery) + "⚪".repeat(partyEvery - score % partyEvery) + "  " + tr("→ balloon party!", "→ sherehe ya maputo!"),
+                    fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.Ink.copy(alpha = 0.75f))
+                Spacer(Modifier.height(10.dp))
                 options.chunked(if (count <= 4) 2 else 3).forEachIndexed { r, row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         row.forEachIndexed { c, w ->
                             val i = r * 3 + c
-                            FloatingBubble(w.emoji, i, popped == i, wrong == i) {
+                            FloatingBubble(w.emoji, i, popped == i, wrong == i, small = count > 4) {
                                 if (popped >= 0) return@FloatingBubble
                                 if (w == target) {
                                     popped = i
+                                    PopSound.play()
                                     if (firstTry) score++
+                                    val reward = firstTry && score % partyEvery == 0
                                     app.say(Grader.praise(lang), lang)
-                                    scope.launch { delay(800); round++ }
+                                    scope.launch { delay(if (reward) 1300 else 800); if (reward) party = true else round++ }
                                 } else {
                                     wrong = i
                                     firstTry = false
@@ -233,14 +254,26 @@ fun BubblePopGame(app: TalkTownState, back: () -> Unit) {
 }
 
 @Composable
-private fun FloatingBubble(emoji: String, index: Int, popped: Boolean, wrong: Boolean, onTap: () -> Unit) {
+private fun FloatingBubble(emoji: String, index: Int, popped: Boolean, wrong: Boolean, small: Boolean = false, onTap: () -> Unit) {
     val t = rememberInfiniteTransition(label = "bubble$index")
     val bob by t.animateFloat(-10f, 10f, infiniteRepeatable(tween(1100 + index * 170, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob")
     val popScale by animateFloatAsState(if (popped) 1.6f else 1f, tween(300), label = "pop")
     val popAlpha by animateFloatAsState(if (popped) 0f else 1f, tween(350), label = "popA")
     val shake by animateFloatAsState(if (wrong) 12f else 0f, spring(dampingRatio = 0.2f), label = "shake")
+    val burst by animateFloatAsState(if (popped) 1f else 0f, tween(450), label = "burst")
+    Box(contentAlignment = Alignment.Center) {
+    // Sparks fly out when the bubble pops.
+    if (popped) Canvas(Modifier.size(if (small) 92.dp else 104.dp)) {
+        val colors = listOf(Palette.Sun, Palette.Berry, Palette.Sea, Palette.Grass, Palette.Grape, Palette.Orange)
+        repeat(12) { k ->
+            val a = k * (Math.PI * 2 / 12)
+            val d = size.minDimension * (0.35f + burst * 0.55f)
+            drawCircle(colors[k % colors.size].copy(alpha = 1f - burst), 7.dp.toPx() * (1f - burst * 0.5f), center + Offset((Math.cos(a) * d).toFloat(), (Math.sin(a) * d).toFloat()))
+        }
+        drawCircle(Color.White.copy(alpha = 1f - burst), size.minDimension * (0.3f + burst * 0.5f), style = Stroke(4.dp.toPx()))
+    }
     Box(
-        Modifier.padding(10.dp).size(104.dp)
+        Modifier.padding(if (small) 6.dp else 10.dp).size(if (small) 92.dp else 104.dp)
             .graphicsLayer { translationY = bob * density; translationX = shake * density; scaleX = popScale; scaleY = popScale }
             .alpha(popAlpha)
             .clip(CircleShape)
@@ -248,8 +281,155 @@ private fun FloatingBubble(emoji: String, index: Int, popped: Boolean, wrong: Bo
             .clickable(onClick = onTap),
         contentAlignment = Alignment.Center,
     ) {
-        Text(emoji, fontSize = 48.sp)
+        Text(emoji, fontSize = if (small) 42.sp else 48.sp)
         Text("✨", fontSize = 16.sp, modifier = Modifier.align(Alignment.TopStart).padding(16.dp))
+    }
+    }
+}
+
+/** A short "pop!" made in code, so no sound file is needed. Several can play at once. */
+object PopSound {
+    private const val RATE = 22050
+    private var tracks: List<AudioTrack> = emptyList()
+    private var next = 0
+
+    private fun wave(): ShortArray {
+        val n = (RATE * 0.11).toInt()
+        var phase = 0.0
+        return ShortArray(n) { i ->
+            val t = i / RATE.toDouble()
+            phase += 2 * Math.PI * (150 + 750 * Math.exp(-t * 38)) / RATE
+            val click = (Math.random() * 2 - 1) * Math.exp(-t * 220) * 0.6
+            val v = (Math.sin(phase) * 0.8 + click) * Math.exp(-t * 34) * minOf(1.0, i / 20.0)
+            (v.coerceIn(-1.0, 1.0) * 32000).toInt().toShort()
+        }
+    }
+
+    fun load() {
+        if (tracks.isNotEmpty()) return
+        tracks = try {
+            val pcm = wave()
+            List(4) {
+                AudioTrack.Builder()
+                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                    .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.size * 2).build().also { it.write(pcm, 0, pcm.size) }
+            }
+        } catch (e: Exception) { emptyList() }
+    }
+
+    fun play() {
+        if (tracks.isEmpty()) return
+        try {
+            val t = tracks[next++ % tracks.size]
+            if (t.playState != AudioTrack.PLAYSTATE_STOPPED) t.stop()
+            t.reloadStaticData()
+            t.playbackRate = (RATE * (0.85 + Math.random() * 0.5)).toInt()   // each pop sounds a little different
+            t.play()
+        } catch (e: Exception) { }
+    }
+
+    fun release() {
+        tracks.forEach { try { it.release() } catch (e: Exception) { } }
+        tracks = emptyList()
+    }
+}
+
+private class Balloon(val x: Float, val born: Long, val speed: Float, val r: Float, val color: Color, val phase: Float)
+private class Burst(val at: Offset, val born: Long, val color: Color)
+
+/** The reward: balloons float up for a short time and he pops as many as he can. Many fingers work at once. */
+@Composable
+private fun BalloonParty(app: TalkTownState, seconds: Int, onDone: (Int) -> Unit) {
+    val lang = AppLang.lang
+    var now by remember { mutableLongStateOf(0L) }
+    var pops by remember { mutableIntStateOf(0) }
+    var left by remember { mutableIntStateOf(seconds) }
+    var over by remember { mutableStateOf(false) }
+    val balloons = remember { ArrayList<Balloon>() }
+    val bursts = remember { ArrayList<Burst>() }
+    val colors = listOf(Palette.Berry, Palette.Sun, Palette.Grass, Palette.Grape, Palette.Orange, Palette.Sea)
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+
+    fun centre(b: Balloon, w: Float, h: Float): Offset {
+        val t = (now - b.born) / 1e9f
+        return Offset(b.x * w + kotlin.math.sin(t * 2f + b.phase) * 12f * density, h + b.r * 1.5f - t * b.speed * h)
+    }
+
+    LaunchedEffect(Unit) {
+        app.say(tr("Balloon party! Pop as many as you can!", "Sherehe ya maputo! Pasua mengi uwezavyo!"), lang)
+        val start = withFrameNanos { it }
+        var lastSpawn = 0L
+        fun spawn(at: Long) = balloons.add(Balloon(0.1f + Math.random().toFloat() * 0.8f, at, 0.22f + Math.random().toFloat() * 0.2f,
+            (34 + Math.random().toFloat() * 12) * density, colors.random(), Math.random().toFloat() * 6f))
+        repeat(7) { spawn(start - (it * 450_000_000L)) }   // some are already on their way up
+        while (true) {
+            val t = withFrameNanos { it }
+            if (t - lastSpawn > 240_000_000L && balloons.size < 18) { spawn(t); lastSpawn = t }
+            balloons.removeAll { (t - it.born) / 1e9f * it.speed > 1.25f }
+            bursts.removeAll { t - it.born > 500_000_000L }
+            now = t
+            left = seconds - ((t - start) / 1_000_000_000L).toInt()
+            if (left <= 0) break
+        }
+        over = true
+        balloons.clear()
+        app.say(tr("Wow! You popped $pops balloons!", "Lo! Umepasua maputo $pops!"), lang)
+        delay(2600)
+        onDone(pops)
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(tr("🎉 Balloon party!", "🎉 Sherehe ya maputo!"), fontSize = 28.sp, fontWeight = FontWeight.Black, color = Palette.Ink)
+        Text("🎈 $pops     ⏱️ ${left.coerceAtLeast(0)}", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink)
+        LinearProgressIndicator(progress = { left.coerceAtLeast(0) / seconds.toFloat() }, modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(50)),
+            color = Palette.Berry, trackColor = Color.White)
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Canvas(
+                Modifier.fillMaxSize().pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent().changes.forEach { c ->
+                                if (c.changedToDown()) {
+                                    val w = size.width.toFloat()
+                                    val h = size.height.toFloat()
+                                    // The balloon on top is the one that pops; a near miss still counts for small fingers.
+                                    val hit = balloons.lastOrNull { (centre(it, w, h) - c.position).getDistance() < it.r * 1.35f }
+                                    if (hit != null) {
+                                        balloons.remove(hit)
+                                        bursts.add(Burst(centre(hit, w, h), now, hit.color))
+                                        pops++
+                                        PopSound.play()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            ) {
+                val t = now
+                balloons.forEach { b ->
+                    val c = centre(b, size.width, size.height)
+                    drawLine(Color(0x88555555), c + Offset(0f, b.r * 1.25f), c + Offset(b.r * 0.15f, b.r * 2.6f), 2.dp.toPx())
+                    drawOval(b.color, Offset(c.x - b.r, c.y - b.r * 1.2f), Size(b.r * 2, b.r * 2.4f))
+                    drawPath(Path().apply {
+                        moveTo(c.x, c.y + b.r * 1.15f); lineTo(c.x - b.r * 0.18f, c.y + b.r * 1.4f); lineTo(c.x + b.r * 0.18f, c.y + b.r * 1.4f); close()
+                    }, b.color)
+                    drawOval(Color.White.copy(alpha = 0.45f), Offset(c.x - b.r * 0.6f, c.y - b.r * 0.85f), Size(b.r * 0.45f, b.r * 0.7f))
+                }
+                bursts.forEach { u ->
+                    val p = ((t - u.born) / 5e8f).coerceIn(0f, 1f)
+                    repeat(12) { k ->
+                        val a = k * (Math.PI * 2 / 12)
+                        val d = (20 + p * 70) * density
+                        drawCircle((if (k % 2 == 0) u.color else Palette.Sun).copy(alpha = 1f - p), 7.dp.toPx() * (1f - p * 0.5f),
+                            u.at + Offset((Math.cos(a) * d).toFloat(), (Math.sin(a) * d).toFloat()))
+                    }
+                    drawCircle(Color.White.copy(alpha = 1f - p), (14 + p * 50) * density, u.at, style = Stroke(4.dp.toPx()))
+                }
+            }
+            if (over) Text(tr("🎈 $pops popped!", "🎈 Umepasua $pops!"), fontSize = 40.sp, fontWeight = FontWeight.Black, color = Palette.Ink, textAlign = TextAlign.Center)
+        }
     }
 }
 
