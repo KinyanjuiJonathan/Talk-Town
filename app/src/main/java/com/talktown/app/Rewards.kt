@@ -198,6 +198,22 @@ private fun ParentPanel(app: TalkTownState, go: (Screen) -> Unit) {
                 }
                 Switch(checked = p.bargeIn, onCheckedChange = { p.bargeIn = it; p.saveProfile() })
             }
+            Text("App colour", fontWeight = FontWeight.Bold, color = Palette.Ink)
+            Text("Paints the whole app in your child's favourite colour. The rainbow dot keeps every place its own colour.", fontSize = 13.sp, color = Palette.Ink)
+            ThemeDots(app, Modifier.padding(vertical = 6.dp), size = 28)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Quiet-voice boost (experimental)", fontWeight = FontWeight.Bold, color = Palette.Ink)
+                    Text(
+                        when {
+                            !app.listener.boostSupported -> "Needs Android 13 or newer, so it is not available on this phone."
+                            app.listener.boostBroken -> "This phone's speech service would not accept the boosted sound, so normal listening is being used."
+                            else -> "Talk Town records the microphone itself, turns soft voices up, and passes that to the speech service. " +
+                                "Try it in the Mic test. If listening gets worse, switch it off."
+                        }, fontSize = 13.sp, color = Palette.Ink)
+                }
+                Switch(checked = app.listener.boost, enabled = app.listener.boostSupported, onCheckedChange = { app.listener.chooseBoost(it) })
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Show answer buttons", fontWeight = FontWeight.Bold, color = Palette.Ink)

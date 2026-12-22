@@ -8,6 +8,8 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
+import android.os.ParcelFileDescriptor
 import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Bundle
@@ -42,6 +44,21 @@ import java.util.concurrent.ConcurrentHashMap
 object AccentPref {
     var mode by mutableIntStateOf(0)
     val us: Boolean get() = mode == 1
+}
+
+/** How Talk Town sounds in each part of the app: its own voice, pitch and pace. */
+enum class VoiceStyle(val pitch: Float, val rate: Float, val slot: Int) {
+    Kiko(1.0f, 1.0f, 0),
+    Friend(1.45f, 1.06f, 1),
+    Teacher(1.0f, 0.97f, 2),
+    Storyteller(0.94f, 0.9f, 3),
+}
+
+/** The voice in use right now (set by the screen that is open). */
+object VoiceNow {
+    var style = VoiceStyle.Kiko
+    /** Each friend in Friend's Corner sounds a little different. */
+    var friendPitch = 1.45f
 }
 
 /** The one language the whole app is using right now. */
@@ -130,11 +147,21 @@ class Progress(context: Context) {
     init {
         AccentPref.mode = if (p.getInt("accent", 0) == 1) 1 else 0
         AppLang.lang = if (p.getInt("focus", 0) == 1) Lang.SW else Lang.EN
+        AppTheme.id = p.getInt("theme", 0).coerceIn(AppTheme.looks.indices)
+    }
+
+    /** Paints the whole app in the child's colour (0 = every place keeps its own colours). */
+    fun chooseTheme(i: Int) {
+        AppTheme.id = i.coerceIn(AppTheme.looks.indices)
+        p.edit().putInt("theme", AppTheme.id).apply()
     }
 
     fun loadVoices(): MutableMap<String, String> {
         val m = mutableMapOf<String, String>()
-        for (tag in listOf("en-GB", "en-US", "sw-KE")) p.getString("voice_$tag", null)?.let { m[tag] = it }
+        for (tag in listOf("en-GB", "en-US", "sw-KE")) {
+            p.getString("voice_$tag", null)?.let { m[tag] = it }
+            for (st in VoiceStyle.values()) p.getString("voice_${st.name}|$tag", null)?.let { m["${st.name}|$tag"] = it }
+        }
         return m
     }
 
@@ -154,7 +181,7 @@ class Progress(context: Context) {
 
     /** Things the child has told Kiko (favourite colour, fruit, feeling…), used to personalise answers. */
     var facts by mutableStateOf(
-        listOf("name", "colour", "fruit", "feeling").mapNotNull { k -> p.getString("fact_$k", null)?.let { k to it } }.toMap()
+        listOf("name", "colour", "fruit", "feeling", "loves", "animal").mapNotNull { k -> p.getString("fact_$k", null)?.let { k to it } }.toMap()
     )
         private set
 
@@ -344,12 +371,25 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
     }
 
     /** Picks the most human-sounding voice: an online voice when connected, otherwise the best offline one. */
-    private fun pickVoice(tag: String): Voice? {
-        val online = Updater.isOnline(appContext)
-        val usable = voicesFor(tag).filter { online || !it.isNetworkConnectionRequired }
-        preferred[tag]?.let { name -> usable.firstOrNull { it.name == name }?.let { return it } }
-        return usable.firstOrNull { it.isNetworkConnectionRequired } ?: usable.firstOrNull()
+    private fun pickVoice(tag: String, style: VoiceStyle = VoiceStyle.Kiko): Voice? {
+        val usable = usableVoices(tag)
+        preferred["${style.name}|$tag"]?.let { name -> usable.firstOrNull { it.name == name }?.let { return it } }
+        val kiko = preferred[tag]?.let { name -> usable.firstOrNull { it.name == name } }
+            ?: usable.firstOrNull { it.isNetworkConnectionRequired } ?: usable.firstOrNull()
+        if (style.slot == 0 || kiko == null) return kiko
+        // Other parts of the app get a different voice of the same quality, when the phone has one.
+        val others = usable.filter { it.name != kiko.name && it.quality >= kiko.quality && it.isNetworkConnectionRequired == kiko.isNetworkConnectionRequired }
+        return if (others.isEmpty()) kiko else others[(style.slot - 1) % others.size]
     }
+
+    /** Voices that can be used right now (online ones only when connected). */
+    fun usableVoices(tag: String): List<Voice> {
+        val online = Updater.isOnline(appContext)
+        return voicesFor(tag).filter { online || !it.isNetworkConnectionRequired }
+    }
+
+    /** The name of the voice a part of the app is using, to show which one is picked. */
+    fun voiceNameFor(tag: String, style: VoiceStyle): String? = pickVoice(tag, style)?.name
 
     /** Speaks with one particular voice (used to preview voices). */
     fun preview(text: String, voice: Voice) {
@@ -364,12 +404,13 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
      * Speaks [text]. [us] forces the American (true) or British (false) voice for English.
      * [onDone] is called on the main thread when speech ends; its argument is true if it was cut off.
      */
-    fun speak(text: String, lang: Lang, queue: Boolean = false, us: Boolean? = null, pitch: Float = 1.0f, onDone: ((Boolean) -> Unit)? = null) {
+    fun speak(text: String, lang: Lang, queue: Boolean = false, us: Boolean? = null, pitch: Float? = null, onDone: ((Boolean) -> Unit)? = null) {
         val t = tts
         if (t == null || !ready) { if (onDone != null) main.postDelayed({ onDone(false) }, 600); return }
         val wantUs = us ?: AccentPref.us
         val tag = when { lang == Lang.SW -> "sw-KE"; wantUs -> "en-US"; else -> "en-GB" }
-        val voice = pickVoice(tag) ?: if (lang == Lang.SW) pickVoice(if (wantUs) "en-US" else "en-GB") else null
+        val style = VoiceNow.style
+        val voice = pickVoice(tag, style) ?: if (lang == Lang.SW) pickVoice(if (wantUs) "en-US" else "en-GB", style) else null
         if (voice != null) {
             t.voice = voice
         } else {
@@ -380,8 +421,8 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
                 else -> british
             }
         }
-        t.setSpeechRate(rate)
-        t.setPitch(pitch) // natural pitch sounds the most human
+        t.setSpeechRate(rate * style.rate)
+        t.setPitch(pitch ?: if (style == VoiceStyle.Friend) VoiceNow.friendPitch else style.pitch)
         val clean = text.replace(Regex("[\\p{So}\\p{Cn}\\uFE0F\\u200D]"), " ").replace("_____", ", blank, ")
         val id = "tt" + (counter++)
         if (onDone != null) callbacks[id] = onDone
@@ -426,6 +467,17 @@ class Listener(private val context: Context) {
         private set
     private var recognizer: SpeechRecognizer? = null
     private val prefs = context.getSharedPreferences("talktown", Context.MODE_PRIVATE)
+
+    /** Quiet-voice boost: Talk Town records the microphone itself, makes soft voices louder, and hands that to the speech service (Android 13+). */
+    var boost by mutableStateOf(prefs.getBoolean("voiceBoost", false))
+        private set
+    fun chooseBoost(on: Boolean) { boost = on; boostBroken = false; boostStrikes = 0; prefs.edit().putBoolean("voiceBoost", on).apply() }
+    val boostSupported: Boolean get() = Build.VERSION.SDK_INT >= 33
+    /** True if the phone's speech service would not take the boosted sound, so normal listening is being used. */
+    var boostBroken by mutableStateOf(false)
+        private set
+    private var boostStrikes = 0
+    private var boostMic: BoostedMic? = null
 
     /** Wait longer through pauses, for a child who is counting out loud before answering. */
     var patient = false
@@ -494,6 +546,7 @@ class Listener(private val context: Context) {
         startedEarly = false
         var loudFrames = 0
         var frames = 0
+        var boosted = false
         partial = ""
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { listening = true; readyAt = SystemClock.uptimeMillis(); note("Mic open") }
@@ -503,7 +556,7 @@ class Listener(private val context: Context) {
                 note(if (startedEarly) "Voice detected (child started early)" else "Voice detected")
             }
             override fun onRmsChanged(rmsdB: Float) {
-                level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                if (!boosted) level = ((rmsdB + 2f) / 10f).coerceIn(0f, 1f)
                 frames++
                 if (rmsdB > 6f) loudFrames++
             }
@@ -515,6 +568,22 @@ class Listener(private val context: Context) {
                 note("Error $error (${errorName(error)}) • loud frames $loudFrames/$frames • partial \"$lastPartial\"")
                 val languageProblem = error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
                     error == SpeechRecognizer.ERROR_SERVER || error == 12 || error == 13
+                val quietKind = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                if (boosted) {
+                    val voiced = boostMic?.voiced ?: 0
+                    boostMic?.stop(); boostMic = null
+                    if (!quietKind && !languageProblem && error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                        // The speech service would not take our louder sound: go back to normal listening straight away.
+                        boostBroken = true
+                        note("Quiet-voice boost is not supported by this speech service: using normal listening")
+                        main.post { start(lang, preferOffline, retried, ok, fail) }
+                        return
+                    }
+                    if (quietKind && voiced > 12 && lastPartial.isBlank() && ++boostStrikes >= 2) {
+                        boostBroken = true
+                        note("Quiet-voice boost heard a voice but the speech service did not: using normal listening")
+                    }
+                }
                 if (languageProblem && !retried) {
                     val online = Updater.isOnline(context)
                     // Try the other way once: online if the offline pack is missing, offline if the network failed.
@@ -541,6 +610,7 @@ class Listener(private val context: Context) {
             override fun onResults(results: Bundle?) {
                 listening = false
                 level = 0f
+                if (boosted) { boostMic?.stop(); boostMic = null; boostStrikes = 0 }
                 val raw = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: arrayListOf()
                 val scores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
                 note("Result: " + raw.mapIndexed { i, h -> "\"$h\"" + (scores?.getOrNull(i)?.let { " %.2f".format(it) } ?: "") }.joinToString(", ").ifEmpty { "(empty)" })
@@ -571,6 +641,19 @@ class Listener(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             putExtra(RecognizerIntent.EXTRA_CONFIDENCE_SCORES, true)
         }
+        if (boost && !boostBroken && Build.VERSION.SDK_INT >= 33) {
+            val mic = BoostedMic { lv -> main.post { if (recognizer === r) level = lv } }
+            val pipe = mic.start()
+            if (pipe != null) {
+                boostMic = mic
+                boosted = true
+                intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe)
+                intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+                intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, BoostedMic.RATE)
+                note("Quiet-voice boost on")
+            } else note("Quiet-voice boost could not open the microphone: using normal listening")
+        }
         listening = true
         try {
             r.startListening(intent)
@@ -581,6 +664,7 @@ class Listener(private val context: Context) {
     }
 
     fun stop() {
+        boostMic?.stop(); boostMic = null
         try { recognizer?.destroy() } catch (_: Exception) {}
         recognizer = null
         listening = false
@@ -614,6 +698,76 @@ class Listener(private val context: Context) {
     /** Asks Android to download the offline listening pack for [tag] (Android 13+). */
     fun downloadOffline(tag: String): Boolean =
         if (Build.VERSION.SDK_INT >= 33) Api33Speech.download(context, tag) else false
+}
+
+/**
+ * Records the microphone, turns soft voices up (and loud ones down), and writes the result into a pipe
+ * that the speech service reads instead of the microphone.
+ */
+private class BoostedMic(private val onLevel: (Float) -> Unit) {
+    companion object { const val RATE = 16000 }
+    @Volatile private var running = false
+    private var readSide: ParcelFileDescriptor? = null
+    /** How many moments of clear voice were heard. */
+    @Volatile var voiced = 0
+        private set
+
+    fun start(): ParcelFileDescriptor? {
+        try {
+            val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            if (min <= 0) return null
+            val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 4, 6400))
+            if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); return null }
+            try { if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(rec.audioSessionId)?.enabled = true } catch (_: Exception) {}
+            try { if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(rec.audioSessionId)?.enabled = true } catch (_: Exception) {}
+            val pipe = ParcelFileDescriptor.createPipe()
+            val out = ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])
+            rec.startRecording()
+            if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                rec.release(); out.close(); pipe[0].close(); return null
+            }
+            running = true
+            readSide = pipe[0]
+            Thread {
+                val buf = ShortArray(800)   // 50 ms
+                val bytes = ByteArray(buf.size * 2)
+                var gain = 3f
+                try {
+                    while (running) {
+                        val n = rec.read(buf, 0, buf.size)
+                        if (n <= 0) break
+                        var peak = 1
+                        for (i in 0 until n) { val a = if (buf[i] < 0) -buf[i] else buf[i].toInt(); if (a > peak) peak = a }
+                        if (peak > 900) voiced++
+                        // Aim for a strong, clear level. Leave the quiet background alone so hiss is not turned up.
+                        val want = if (peak < 260) gain else (22000f / peak).coerceIn(1f, 8f)
+                        gain += (want - gain) * (if (want < gain) 0.6f else 0.1f)
+                        for (i in 0 until n) {
+                            val v = (buf[i] * gain).toInt().coerceIn(-32767, 32767)
+                            bytes[2 * i] = v.toByte()
+                            bytes[2 * i + 1] = (v shr 8).toByte()
+                        }
+                        out.write(bytes, 0, n * 2)
+                        onLevel((peak * gain / 26000f).coerceIn(0f, 1f))
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    try { out.close() } catch (_: Exception) {}
+                    try { rec.stop() } catch (_: Exception) {}
+                    try { rec.release() } catch (_: Exception) {}
+                }
+            }.start()
+            return pipe[0]
+        } catch (e: Exception) {
+            return null
+        }
+    }
+
+    fun stop() {
+        running = false
+        try { readSide?.close() } catch (_: Exception) {}
+        readSide = null
+    }
 }
 
 @RequiresApi(33)

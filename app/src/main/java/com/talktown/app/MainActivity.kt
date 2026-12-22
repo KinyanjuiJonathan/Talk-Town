@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Screen { Onboarding, Town, WordHouse, TalkCafe, SayIt, Quiz, Stories, Games, Memory, Bubbles, Spell, KikoSays, Stickers, Parent, Setup, MicTest, Maths, Animals, Spot, CarPhotos, Art, Virtues, Brain }
+enum class Screen { Onboarding, Town, WordHouse, TalkCafe, SayIt, Quiz, Stories, Games, Memory, Bubbles, Spell, KikoSays, Stickers, Parent, Setup, MicTest, Maths, Animals, Spot, CarPhotos, Art, Virtues, Brain, Friend }
 
 @Composable
 fun TalkTownApp(app: TalkTownState) {
@@ -75,6 +75,13 @@ fun TalkTownApp(app: TalkTownState) {
         if (stack.size > 1) stack = stack.dropLast(1)
     }
     BackHandler(enabled = stack.size > 1) { back() }
+    // Each part of the town has its own voice.
+    VoiceNow.style = when (stack.last()) {
+        Screen.Friend -> VoiceStyle.Friend
+        Screen.Maths, Screen.Quiz, Screen.Spell, Screen.Brain -> VoiceStyle.Teacher
+        Screen.Stories, Screen.Virtues -> VoiceStyle.Storyteller
+        else -> VoiceStyle.Kiko
+    }
 
     LaunchedEffect(Unit) {
         app.progress.registerVisit()
@@ -83,7 +90,7 @@ fun TalkTownApp(app: TalkTownState) {
         app.update = Updater.check(app.context)
     }
 
-    Box(Modifier.fillMaxSize().background(Palette.Sky).systemBarsPadding()) {
+    Box(Modifier.fillMaxSize().background(if (AppTheme.on) AppTheme.look.top else Palette.Sky).systemBarsPadding()) {
         when (stack.last()) {
             Screen.Onboarding -> OnboardingScreen(app) { stack = listOf(Screen.Town, Screen.Setup) }
             Screen.Town -> TownScreen(app, go)
@@ -103,6 +110,7 @@ fun TalkTownApp(app: TalkTownState) {
             Screen.Maths -> MathsScreen(app, back)
             Screen.Art -> ArtScreen(app, back)
             Screen.Brain -> BrainScreen(app, back)
+            Screen.Friend -> FriendScreen(app, back)
             Screen.Virtues -> VirtuesScreen(app, back)
             Screen.Animals -> AnimalsScreen(app, back)
             Screen.Spot -> SpotScreen(app, back, go)
@@ -328,6 +336,7 @@ fun OnboardingScreen(app: TalkTownState, onDone: () -> Unit) {
 private data class Place(val screen: Screen, val emoji: String, val title: String, val sub: String, val color: Color)
 
 private fun places() = listOf(
+    Place(Screen.Friend, "🤗", tr("Friend's Corner", "Kona ya Rafiki"), tr("Play with your friend", "Cheza na rafiki yako"), Color(0xFF7B61FF)),
     Place(Screen.TalkCafe, "☕", tr("Talk Café", "Mgahawa"), tr("Chat with Kiko", "Ongea na Kiko"), Color(0xFFFF8C42)),
     Place(Screen.WordHouse, "📖", tr("Word House", "Kamusi"), tr("Dictionary", "Maana ya maneno"), Color(0xFF00A6F4)),
     Place(Screen.SayIt, "🎤", tr("Say It!", "Sema!"), tr("Speak & win stars", "Ongea, shinda nyota"), Color(0xFFFF5C8A)),
@@ -402,7 +411,7 @@ fun TownScreen(app: TalkTownState, go: (Screen) -> Unit) {
                     listOf(Lang.EN to "${Lang.EN.flag} English", Lang.SW to "🇰🇪 Kiswahili").forEach { (l, label) ->
                         val sel = AppLang.lang == l
                         Box(
-                            Modifier.weight(1f).clip(RoundedCornerShape(50)).background(if (sel) Palette.Grape else Color.Transparent)
+                            Modifier.weight(1f).clip(RoundedCornerShape(50)).background(if (sel) AppTheme.accent else Color.Transparent)
                                 .clickable {
                                     if (!sel) {
                                         p.focus = if (l == Lang.SW) 1 else 0

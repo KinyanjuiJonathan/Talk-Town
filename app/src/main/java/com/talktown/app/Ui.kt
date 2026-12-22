@@ -65,7 +65,9 @@ fun SkyBackground(
     bottom: Color = Color(0xFFFFF3C4),
     content: @Composable BoxScope.() -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(top, bottom)))) {
+    // When the child has picked a colour, the whole app wears it.
+    val colours = if (AppTheme.on) listOf(AppTheme.look.top, AppTheme.look.bottom) else listOf(top, bottom)
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(colours))) {
         DriftingClouds()
         content()
     }

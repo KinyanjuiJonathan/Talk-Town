@@ -6,6 +6,7 @@ A colourful, fully **offline** Android app that helps children aged **1–10** s
 
 | Place | What the child does |
 |---|---|
+| 🤗 **Friend's Corner** | The child chooses a friend (Lulu the bunny, Leo the lion cub, Tumi the monkey or Bolt the robot), drawn and animated by the app. The friend has a higher, child-like voice, asks polite questions, tells jokes and Kiswahili riddles, and plays high five, tickles, a touching game, dancing and a treasure catch with sounds and vibration. A voice wave shows the child they are being heard. Saying a favourite colour paints the whole app that colour. |
 | ☕ **Talk Café** | Real conversations with Kiko (meeting a friend, the market, school, feelings, family, weather) in English or Kiswahili. Kiko asks, the child answers out loud (or taps an answer), and Kiko grades the answer, praises it, and shows a model sentence. |
 | 📖 **Word House** | A built-in bilingual **dictionary / kamusi** with 240+ words. You can search in either language, each word has a meaning, example sentences in both languages, spoken audio and British English tips (jumper, lorry, biscuit, mum…). |
 | 🎤 **Say It!** | Pronunciation practice for words and full sentences, scored with 1–3 stars. |
@@ -22,6 +23,11 @@ A colourful, fully **offline** Android app that helps children aged **1–10** s
 
 ## Hands-free conversations
 In Talk Café and Say It!, Kiko speaks and then listens automatically, so the child doesn't press any buttons. If the child starts talking while Kiko is speaking, Kiko stops and listens. Answers are marked and Kiko moves on by himself. If a child stays quiet, Kiko asks once more and then waits for a tap on the microphone. Grown-ups can turn off interrupting in Grown-ups' Corner.
+
+## Voices, colour and quiet voices
+- Each part of the town uses its own voice where the phone has more than one: Kiko, the friend (higher pitch), a teacher voice for maths and quizzes, and a slower storyteller.
+- The child's colour can be changed in Friend's Corner or Grown-ups' Corner.
+- **Quiet-voice boost (experimental, Android 13+, off by default)** in Grown-ups' Corner: Talk Town records the microphone itself, turns soft voices up and passes that sound to the speech service. If the service will not accept it, the app goes back to normal listening by itself.
 
 ## British and American English
 Pick 🇬🇧 British, 🇺🇸 American or both. Word House shows both words (biscuit / cookie, lorry / truck) and plays both accents. Either word is accepted as a correct answer.
