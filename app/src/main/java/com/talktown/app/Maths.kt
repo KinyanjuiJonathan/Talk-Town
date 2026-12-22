@@ -46,6 +46,8 @@ private class MathQ(
 ) {
     /** Objects the child can touch and count, when the question has them. */
     var board: Board? = null
+    /** True when the choices are the question itself (find the number, pick the bigger group), so they always show and must be tapped. */
+    var tapOnly = false
     fun with(b: Board?) = apply { board = b }
 }
 
@@ -95,7 +97,7 @@ private fun countQ(max: Int): MathQ {
 private fun findQ(max: Int): MathQ {
     val k = Random.nextInt(1, max + 1)
     return numQ("🔎", tr("Find the number ${w(k)}.", "Tafuta namba ${w(k)}."), k, 1, max,
-        tr("This is ${w(k)}: $k.", "Hii ni ${w(k)}: $k."))
+        tr("This is ${w(k)}: $k.", "Hii ni ${w(k)}: $k.")).apply { tapOnly = true }
 }
 
 private fun moreQ(): MathQ {
@@ -110,7 +112,7 @@ private fun moreQ(): MathQ {
         listOf(group(e[0], a), group(e[1], b)), if (a > b) 0 else 1,
         tr("${cap(w(hi))} is more than ${w(lo)}.", "${cap(w(hi))} ni zaidi ya ${w(lo)}."),
         listOf(emptyList(), emptyList()), bigOptions = false,
-    )
+    ).apply { tapOnly = true }
 }
 
 private fun nextQ(steps: List<Int>, maxFirst: Int): MathQ {
@@ -366,9 +368,8 @@ private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNex
     val cel = rememberCelebration()
     DisposableEffect(idx) { onDispose { ear.stop() } }
     var reveal by remember(idx, round, qi) { mutableStateOf(false) }
-    val showKeys = app.progress.answerButtons || !ear.micOn || reveal || picked >= 0
-
     val q = qs[qi.coerceIn(0, total - 1)]
+    val showKeys = app.progress.answerButtons || !ear.micOn || reveal || picked >= 0 || q.tapOnly
     // Objects the child has touched while counting, and whether groups were put together / taken away.
     val marked = remember(idx, round, qi) { mutableStateListOf<Int>() }
     var joined by remember(idx, round, qi) { mutableStateOf(false) }
@@ -406,7 +407,7 @@ private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNex
             1 -> if (q.board != null) ear.ask(
                 // He can count out loud for as long as he needs; the answer is taken when he says it as a sentence.
                 q.prompt + " " + tr("When you have counted, say: They are…", "Ukimaliza kuhesabu, sema: Ziko…"), lang, q.labels, countAloud = true,
-            ) { choose(it) } else ear.ask(q.prompt, lang, q.labels) { choose(it) }
+            ) { choose(it) } else ear.ask(q.prompt, lang, if (q.tapOnly) emptyList() else q.labels) { choose(it) }
             else -> {
                 val pass = score >= 6
                 if (pass) { app.progress.unlockMath(idx + 1); cel.fire() }
@@ -478,7 +479,7 @@ private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNex
                             }
                         }
                         if (!showKeys) TextButton(onClick = { reveal = true }) { Text(tr("👀 Show the answers", "👀 Onyesha majibu"), fontSize = 16.sp) }
-                        if (ear.micOn && picked < 0) {
+                        if (ear.micOn && picked < 0 && !q.tapOnly) {
                             Spacer(Modifier.height(6.dp))
                             TurnIndicator(app, ear.talker.phase, lang)
                         }
