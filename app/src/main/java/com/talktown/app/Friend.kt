@@ -65,7 +65,7 @@ val friendLooks = listOf(
 )
 
 enum class Pose { Idle, Talk, Listen, Think, Wave, HighFive, LowFive, Happy, Giggle, Dance, Wow, Hug }
-enum class Part { Hand, Nose, Ear, Tummy, Foot, Head }
+enum class Touch { Hand, Nose, Ear, Tummy, Foot, Head }
 
 class FriendStore(context: Context) {
     private val p = context.getSharedPreferences("talktown", Context.MODE_PRIVATE)
@@ -161,7 +161,7 @@ private fun earSpot(kind: Int): Triple<Float, Float, Float> = when (kind) {
     else -> Triple(78.5f, 44f, 10f)
 }
 
-private fun drawFriend(d: DrawScope, kind: Int, r: Rig, u: Float, ox: Float, oy: Float, hint: Part?, t: Float) {
+private fun drawFriend(d: DrawScope, kind: Int, r: Rig, u: Float, ox: Float, oy: Float, hint: Touch?, t: Float) {
     val look = friendLooks[kind]
     val main = look.main; val dark = look.dark; val light = look.light; val acc = look.accent
     val robot = kind == 3
@@ -255,12 +255,12 @@ private fun drawFriend(d: DrawScope, kind: Int, r: Rig, u: Float, ox: Float, oy:
     // a pulsing ring shows where to touch
     if (hint != null) {
         val (hx, hy, hr) = when (hint) {
-            Part.Hand -> Triple(r.hrx, r.hry, r.handR + 5f)
-            Part.Nose -> Triple(50f, 50f, 9f)
-            Part.Ear -> earSpot(kind)
-            Part.Tummy -> Triple(50f, 89f, 16f)
-            Part.Foot -> Triple(60f, 108f, 10f)
-            Part.Head -> Triple(50f, 30f, 14f)
+            Touch.Hand -> Triple(r.hrx, r.hry, r.handR + 5f)
+            Touch.Nose -> Triple(50f, 50f, 9f)
+            Touch.Ear -> earSpot(kind)
+            Touch.Tummy -> Triple(50f, 89f, 16f)
+            Touch.Foot -> Triple(60f, 108f, 10f)
+            Touch.Head -> Triple(50f, 30f, 14f)
         }
         val pulse = abs(sin(t * 5f))
         g.ring(hx, hy, hr + pulse * 3f, 1.6f, Color.White.copy(alpha = 0.95f))
@@ -269,21 +269,21 @@ private fun drawFriend(d: DrawScope, kind: Int, r: Rig, u: Float, ox: Float, oy:
 }
 
 /** Which part of the friend a touch landed on. */
-private fun partAt(kind: Int, r: Rig, x: Float, yIn: Float): Part? {
+private fun partAt(kind: Int, r: Rig, x: Float, yIn: Float): Touch? {
     val y = yIn - r.dy
-    if (hypot(x - r.hrx, y - r.hry) < r.handR + 8f) return Part.Hand
-    if (hypot(x - 50f, y - 50f) < 8.5f) return Part.Nose
+    if (hypot(x - r.hrx, y - r.hry) < r.handR + 8f) return Touch.Hand
+    if (hypot(x - 50f, y - 50f) < 8.5f) return Touch.Nose
     val ear = when (kind) {
         0 -> y < 22f && abs(x - 50f) < 26f
         1 -> hypot(x - 31f, y - 22f) < 12f || hypot(x - 69f, y - 22f) < 12f
         2 -> hypot(x - 22f, y - 44f) < 13f || hypot(x - 78f, y - 44f) < 13f
         else -> (x < 26f || x > 74f) && y in 30f..58f
     }
-    if (ear) return Part.Ear
-    if (hypot(x - 50f, y - 44f) < 28f) return Part.Head
-    if (y > 101f && abs(x - 50f) < 24f) return Part.Foot
+    if (ear) return Touch.Ear
+    if (hypot(x - 50f, y - 44f) < 28f) return Touch.Head
+    if (y > 101f && abs(x - 50f) < 24f) return Touch.Foot
     val bx = (x - 50f) / 24f; val by = (y - 86f) / 25f
-    if (bx * bx + by * by < 1f) return Part.Tummy
+    if (bx * bx + by * by < 1f) return Touch.Tummy
     return null
 }
 
@@ -294,7 +294,7 @@ private fun partAt(kind: Int, r: Rig, x: Float, yIn: Float): Part? {
 @Composable
 fun FriendFigure(
     kind: Int, pose: Pose, speaking: Boolean, modifier: Modifier = Modifier,
-    level: Float = 0f, bump: Int = 0, hint: Part? = null, onTouch: ((Part) -> Unit)? = null,
+    level: Float = 0f, bump: Int = 0, hint: Touch? = null, onTouch: ((Touch) -> Unit)? = null,
 ) {
     val rig = remember { Rig() }
     val target = remember { Rig() }
@@ -411,7 +411,7 @@ object Tidy {
 // ---------------------------------------------------------------- The friend's mind: what they say and do
 
 class Treasure(val id: Int, val emoji: String, val x: Float, val y: Float, val born: Float, val life: Float)
-class Burst(val x: Float, val y: Float, val born: Float, val color: Color)
+class Spark(val x: Float, val y: Float, val born: Float, val color: Color)
 private class ByeNow : Exception()
 
 private class Pet(val en: String, val sw: String, val keys: List<String>, val soundEn: String, val soundSw: String, val kind: Int = -1)
@@ -462,7 +462,7 @@ private class Buddy(val app: TalkTownState, val store: FriendStore) {
     var pose by mutableStateOf(Pose.Idle)
     var line by mutableStateOf("")
     /** The part to show with a ring, when the child needs a little help finding it. */
-    var hint by mutableStateOf<Part?>(null)
+    var hint by mutableStateOf<Touch?>(null)
     var bump by mutableIntStateOf(0)
     var askColour by mutableStateOf(false)
     var done by mutableStateOf(false)
@@ -470,7 +470,7 @@ private class Buddy(val app: TalkTownState, val store: FriendStore) {
     /** Seconds since the corner was opened; treasures and sparkles move by this. */
     var clock by mutableFloatStateOf(0f)
     val treasures = mutableStateListOf<Treasure>()
-    val bursts = mutableStateListOf<Burst>()
+    val bursts = mutableStateListOf<Spark>()
     private var nextId = 0
     private var caught = 0
     private var waiting: ((Any) -> Unit)? = null
@@ -487,7 +487,7 @@ private class Buddy(val app: TalkTownState, val store: FriendStore) {
     fun tap(what: Any) {
         val w = waiting
         if (w != null) { waiting = null; w(what) }
-        else if (what is Part) { bump++; Sfx.play(Sfx.BOOP, 0.9f + Random.nextFloat() * 0.5f); Haptic.buzz(context, 20) }
+        else if (what is Touch) { bump++; Sfx.play(Sfx.BOOP, 0.9f + Random.nextFloat() * 0.5f); Haptic.buzz(context, 20) }
     }
 
     private suspend fun waitTap(ms: Long): Any? {
@@ -518,7 +518,7 @@ private class Buddy(val app: TalkTownState, val store: FriendStore) {
     }
 
     fun sparkle(x: Float, y: Float, color: Color) {
-        bursts.add(Burst(x, y, clock, color))
+        bursts.add(Spark(x, y, clock, color))
         if (bursts.size > 12) bursts.removeAt(0)
     }
 
@@ -567,9 +567,9 @@ private class Buddy(val app: TalkTownState, val store: FriendStore) {
         else listOf("Thank you for telling me.", "Thanks for sharing that with me.", "I'm so glad you told me.").random()
 
     /** "my nose" / "pua yangu": Kiswahili needs a different "my" for each part. */
-    private fun mine(p: Part): String = when (p) {
-        Part.Hand -> tr("my hand", "mkono wangu"); Part.Nose -> tr("my nose", "pua yangu"); Part.Ear -> tr("my ear", "sikio langu")
-        Part.Tummy -> tr("my tummy", "tumbo langu"); Part.Foot -> tr("my foot", "mguu wangu"); Part.Head -> tr("my head", "kichwa changu")
+    private fun mine(p: Touch): String = when (p) {
+        Touch.Hand -> tr("my hand", "mkono wangu"); Touch.Nose -> tr("my nose", "pua yangu"); Touch.Ear -> tr("my ear", "sikio langu")
+        Touch.Tummy -> tr("my tummy", "tumbo langu"); Touch.Foot -> tr("my foot", "mguu wangu"); Touch.Head -> tr("my head", "kichwa changu")
     }
 
     // ---- the things friends do together
@@ -611,12 +611,12 @@ private class Buddy(val app: TalkTownState, val store: FriendStore) {
     }
 
     /** Waits for a touch on [part]. Helps once with a ring if another part is touched. */
-    private suspend fun touchOn(part: Part, ms: Long = 9000): Boolean {
+    private suspend fun touchOn(part: Touch, ms: Long = 9000): Boolean {
         repeat(2) { round ->
             val got = waitTap(ms)
             if (got == part) { hint = null; return true }
             if (got == null) { hint = null; return false }
-            if (round == 0 && got is Part) {
+            if (round == 0 && got is Touch) {
                 hint = part
                 val p = pose
                 say(tr("Hee hee, that's ${mine(got)}! Look for the ring to find ${mine(part)}.",
@@ -629,7 +629,7 @@ private class Buddy(val app: TalkTownState, val store: FriendStore) {
 
     private suspend fun highFive() {
         say(tr("You are so much fun! High five! Tap my hand!", "Wewe ni mcheshi sana! Nipe tano! Gusa mkono wangu!"), Pose.HighFive)
-        if (!touchOn(Part.Hand)) { say(tr("No worries. We can high five later.", "Usijali. Tutapeana tano baadaye.")); return }
+        if (!touchOn(Touch.Hand)) { say(tr("No worries. We can high five later.", "Usijali. Tutapeana tano baadaye.")); return }
         clapHands()
         say(tr("Yes! What a great high five!", "Ndiyo! Tano nzuri sana!"), Pose.Happy)
         // The old "too slow" joke, then a real one so nobody feels tricked.
@@ -638,27 +638,27 @@ private class Buddy(val app: TalkTownState, val store: FriendStore) {
             Sfx.play(Sfx.WHOOSH); Sfx.play(Sfx.GIGGLE); Haptic.ripple(context, 4)
             say(tr("Too slow! Hee hee hee! I'm only joking. Here you go, a real one!", "Umechelewa! Hi hi hi! Natania tu. Haya, hii ni ya kweli!"), Pose.Giggle)
             pose = Pose.HighFive
-            if (touchOn(Part.Hand, 7000)) { clapHands(); say(tr("Boom! You're the best, $child.", "Safi! Wewe ni bora kabisa, $child."), Pose.Happy) }
+            if (touchOn(Touch.Hand, 7000)) { clapHands(); say(tr("Boom! You're the best, $child.", "Safi! Wewe ni bora kabisa, $child."), Pose.Happy) }
         }
     }
 
     private suspend fun tickle() {
         say(tr("Can I tell you a secret? I am very, very ticklish. Please don't tickle my tummy!",
             "Naweza kukuambia siri? Mimi ninatekenyeka sana. Tafadhali usinitekenye tumbo!"))
-        if (!touchOn(Part.Tummy, 8000)) { say(tr("Phew! You were kind to me.", "Afadhali! Umenihurumia.")); return }
+        if (!touchOn(Touch.Tummy, 8000)) { say(tr("Phew! You were kind to me.", "Afadhali! Umenihurumia.")); return }
         val giggles = if (sw) listOf("Hi hi hi! Inatekenya!", "Ha ha ha! Basi, basi! Hi hi!", "Ho ho! Acha, acha!")
             else listOf("Hee hee hee! That tickles!", "Ha ha ha! Stop, stop! Hee hee!", "Ho ho! No more, no more!")
         for (i in 0 until 3) {
             Sfx.play(Sfx.GIGGLE, 1f + i * 0.08f); Haptic.ripple(context, 5)
             say(giggles[i], Pose.Giggle)
-            if (i < 2 && waitTap(3500) != Part.Tummy) break
+            if (i < 2 && waitTap(3500) != Touch.Tummy) break
         }
         say(tr("Phew! You got me. You are a super tickler!", "Lo! Umeniweza. Wewe ni bingwa wa kutekenya!"), Pose.Happy)
     }
 
     private suspend fun bodyParts() {
         say(tr("Let's play a touching game!", "Tucheze mchezo wa kugusa!"))
-        for (part in listOf(Part.Nose, Part.Ear, Part.Tummy, Part.Foot, Part.Head).shuffled().take(3)) {
+        for (part in listOf(Touch.Nose, Touch.Ear, Touch.Tummy, Touch.Foot, Touch.Head).shuffled().take(3)) {
             say(tr("Can you touch ${mine(part)}, please?", "Tafadhali, unaweza kugusa ${mine(part)}?"))
             if (touchOn(part)) {
                 Sfx.play(Sfx.BOOP); Haptic.buzz(context, 35); bump++
@@ -961,7 +961,7 @@ private fun FriendPlay(app: TalkTownState, store: FriendStore, buddy: Buddy, bac
                 level = app.listener.level, bump = buddy.bump, hint = buddy.hint,
             ) { part ->
                 buddy.tap(part)
-                if (part == Part.Hand) buddy.sparkle(w * 0.8f, h * 0.5f, look.accent)
+                if (part == Touch.Hand) buddy.sparkle(w * 0.8f, h * 0.5f, look.accent)
             }
             // What the friend is saying, for grown-ups and early readers.
             if (buddy.line.isNotBlank()) Text(
