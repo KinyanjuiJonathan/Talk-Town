@@ -350,7 +350,7 @@ private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNex
             picked = i
             val right = i == q.answer
             if (right) score++
-            ear.say(if (right) "${Grader.praise(lang)} ${q.explain}" else tr("Let's see. ", "Tuone. ") + q.explain, lang) {
+            ear.say(if (right) Grader.praise(lang) else tr("Let's see. ", "Tuone. ") + q.explain, lang) {
                 picked = -1
                 if (qi + 1 >= total) stage = 2 else qi++
             }
@@ -416,7 +416,7 @@ private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNex
                             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Visual(q.visual, small = false)
                                 Text(q.prompt, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink, textAlign = TextAlign.Center)
-                                if (picked >= 0) Text(q.explain, fontSize = 17.sp, color = Palette.Grape, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                                if (picked >= 0 && picked != q.answer) Text(q.explain, fontSize = 17.sp, color = Palette.Grape, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                             }
                         }
                         Spacer(Modifier.height(10.dp))
