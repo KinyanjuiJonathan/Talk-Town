@@ -206,6 +206,11 @@ private fun ParentPanel(app: TalkTownState, go: (Screen) -> Unit) {
                 }
                 Switch(checked = p.answerButtons, onCheckedChange = { p.answerButtons = it; p.saveProfile() })
             }
+            Text("Brain Games play time per day", fontWeight = FontWeight.Bold, color = Palette.Ink)
+            val limits = listOf(10, 20, 30, 45, 60, 0)
+            LaunchedEffect(Unit) { PlayClock.load(ctx) }
+            ChoiceRow(listOf("10 min", "20", "30", "45", "60", "No limit"), limits.indexOf(PlayClock.limitMin)) { PlayClock.chooseLimit(ctx, limits[it]) }
+            Text("Used today: ${PlayClock.usedSec / 60} min. When time runs out, Brain Games locks until tomorrow.", fontSize = 13.sp, color = Palette.Ink)
             Text("Voice speed: ${"%.1f".format(p.speechRate)}×", fontWeight = FontWeight.Bold, color = Palette.Ink)
             Slider(value = p.speechRate, onValueChange = { p.speechRate = it; app.speaker.rate = it }, valueRange = 0.5f..1.3f,
                 onValueChangeFinished = { p.saveProfile() })

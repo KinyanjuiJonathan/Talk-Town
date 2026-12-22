@@ -1,6 +1,15 @@
 package com.talktown.app
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,7 +43,21 @@ private class MathQ(
     val explain: String,
     val labels: List<List<String>>,
     val bigOptions: Boolean = true,
-)
+) {
+    /** Objects the child can touch and count, when the question has them. */
+    var board: Board? = null
+    fun with(b: Board?) = apply { board = b }
+}
+
+/**
+ * Touchable objects for a question.
+ * kind: 0 = one group, 1 = two groups to put together, 2 = a group with some to take away, 3 = equal groups, 4 = things to share.
+ */
+private class Board(val kind: Int, val emoji: String, val groups: List<Int>, val remove: Int = 0, val footer: String = "") {
+    val total: Int get() = groups.sum()
+    /** How many objects are left to count. */
+    val countable: Int get() = if (kind == 2) total - remove else total
+}
 
 private class MathLevel(
     val emoji: String,
@@ -61,11 +84,12 @@ private fun numQ(visual: String, prompt: String, answer: Int, min: Int, max: Int
 
 private fun countQ(max: Int): MathQ {
     val k = Random.nextInt(1, max + 1)
+    val e = things.random()
     return numQ(
-        group(things.random(), k), tr("How many? Count them!", "Hesabu! Ni ngapi?"), k, 1, max,
+        group(e, k), tr("How many? Count them!", "Hesabu! Ni ngapi?"), k, 1, max,
         tr("Let's count: ${countAloud(k)}. There are ${w(k)}!", "Tuhesabu: ${countAloud(k)}. Ni ${w(k)}!"),
         count = minOf(4, max),
-    )
+    ).with(Board(0, e, listOf(k)))
 }
 
 private fun findQ(max: Int): MathQ {
@@ -109,7 +133,7 @@ private fun addQ(maxSum: Int, pictures: Boolean): MathQ {
         tr("${cap(w(a))} and ${w(b)} more. How many altogether?", "${cap(w(a))} na ${w(b)} zaidi. Jumla ni ngapi?"),
         a + b, 1, maxSum + 2,
         tr("${cap(w(a))} and ${w(b)} make ${w(a + b)}.", "${cap(w(a))} na ${w(b)} ni ${w(a + b)}."),
-    )
+    ).with(if (pictures) Board(1, e, listOf(a, b)) else null)
 }
 
 private fun subQ(max: Int, pictures: Boolean): MathQ {
@@ -121,7 +145,7 @@ private fun subQ(max: Int, pictures: Boolean): MathQ {
         tr("${cap(w(a))} take away ${w(b)}. How many are left?", "${cap(w(a))} ukitoa ${w(b)}. Zimebaki ngapi?"),
         a - b, 0, max,
         tr("${cap(w(a))} take away ${w(b)} leaves ${w(a - b)}.", "${cap(w(a))} ukitoa ${w(b)} ni ${w(a - b)}."),
-    )
+    ).with(if (pictures) Board(2, e, listOf(a), remove = b) else null)
 }
 
 private val shapes = listOf(
@@ -148,7 +172,7 @@ private fun timesQ(): MathQ {
         visual, tr("${cap(w(g))} groups of ${w(s)}. How many altogether?", "Makundi ${w(g)} ya ${w(s)}. Jumla ni ngapi?"),
         g * s, maxOf(0, g * s - 8), g * s + 8,
         tr("${cap(w(g))} times ${w(s)} is ${w(g * s)}.", "${cap(w(g))} mara ${w(s)} ni ${w(g * s)}."),
-    )
+    ).with(if (s == 2) Board(3, "🍎", List(g) { 2 }) else null)
 }
 
 private fun doubleQ(): MathQ {
@@ -157,7 +181,7 @@ private fun doubleQ(): MathQ {
     return numQ(
         group(e, a) + "\n➕\n" + group(e, a), tr("Double ${w(a)}. How many?", "${cap(w(a))} mara mbili ni ngapi?"), 2 * a, 1, 12,
         tr("Double ${w(a)} is ${w(2 * a)}.", "${cap(w(a))} mara mbili ni ${w(2 * a)}."),
-    )
+    ).with(Board(1, e, listOf(a, a)))
 }
 
 private fun groupsQ(): MathQ {
@@ -168,7 +192,7 @@ private fun groupsQ(): MathQ {
         (1..g).joinToString("   ") { e.repeat(n) },
         tr("${cap(w(g))} groups of ${w(n)}. How many altogether?", "Makundi ${w(g)} ya ${w(n)}. Jumla ni ngapi?"), g * n, 1, 12,
         tr("${cap(w(g))} times ${w(n)} is ${w(g * n)}.", "${cap(w(g))} mara ${w(n)} ni ${w(g * n)}."),
-    )
+    ).with(Board(3, e, List(g) { n }))
 }
 
 private fun shareQ(): MathQ {
@@ -181,7 +205,7 @@ private fun shareQ(): MathQ {
         tr("Share ${w(total)} between ${w(k)} friends. How many does each friend get?", "Gawa ${w(total)} kwa marafiki $friends. Kila mmoja anapata ngapi?"),
         each, 1, 6,
         tr("${cap(w(total))} shared by ${w(k)} is ${w(each)} each.", "${cap(w(total))} kugawanya kwa ${w(k)} ni ${w(each)} kila mmoja."),
-    )
+    ).with(Board(4, "🍬", listOf(total), footer = (1..k).joinToString("  ") { "🧒" }))
 }
 
 // ---- Picture stories that teach each idea, one small step at a time
@@ -345,15 +369,33 @@ private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNex
     val showKeys = app.progress.answerButtons || !ear.micOn || reveal || picked >= 0
 
     val q = qs[qi.coerceIn(0, total - 1)]
+    // Objects the child has touched while counting, and whether groups were put together / taken away.
+    val marked = remember(idx, round, qi) { mutableStateListOf<Int>() }
+    var joined by remember(idx, round, qi) { mutableStateOf(false) }
+    var teaching by remember(idx, round, qi) { mutableStateOf(false) }
     val choose: (Int) -> Unit = { i ->
         if (picked < 0 && stage == 1) {
             picked = i
             val right = i == q.answer
             if (right) score++
-            ear.say(if (right) Grader.praise(lang) else Grader.tryAgain(lang) + " " + q.explain, lang) {
+            val advance = {
                 picked = -1
                 if (qi + 1 >= total) stage = 2 else qi++
             }
+            val board = q.board
+            if (!right && board != null && board.kind != 4) {
+                // Teach by counting together: each object lights up as Kiko says its number.
+                teaching = true
+                joined = true
+                marked.clear()
+                val n = board.countable
+                lateinit var step: (Int) -> Unit
+                step = { k ->
+                    if (k > n) ear.say(if (board.kind == 0) tr("There are ${w(n)}!", "Ni ${w(n)}!") else q.explain, lang) { advance() }
+                    else { marked.add(k - 1); ear.say(w(k), lang) { step(k + 1) } }
+                }
+                ear.say(Grader.tryAgain(lang) + " " + tr("Let's count together.", "Tuhesabu pamoja."), lang) { step(1) }
+            } else ear.say(if (right) Grader.praise(lang) else Grader.tryAgain(lang) + " " + q.explain, lang) { advance() }
         }
     }
 
@@ -414,7 +456,9 @@ private fun MathLevelRun(app: TalkTownState, idx: Int, onExit: () -> Unit, onNex
                         Spacer(Modifier.height(8.dp))
                         WhiteCard(Modifier.fillMaxWidth()) {
                             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Visual(q.visual, small = false)
+                                val bd = q.board
+                                if (bd != null) CountBoard(bd, marked, joined, locked = teaching || picked >= 0) { joined = true }
+                                else Visual(q.visual, small = false)
                                 Text(q.prompt, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink, textAlign = TextAlign.Center)
                                 if (picked >= 0 && picked != q.answer) Text(q.explain, fontSize = 17.sp, color = Palette.Grape, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                             }
@@ -468,4 +512,71 @@ private fun Visual(text: String, small: Boolean) {
         else -> 64
     } - if (small) 6 else 0
     Text(text, fontSize = size.sp, lineHeight = (size * 1.3f).sp, fontWeight = FontWeight.Black, color = Palette.Ink, textAlign = TextAlign.Center)
+}
+
+/** Objects the child can touch while counting. A touched object glows green so it is easy to see which are done. */
+@Composable
+private fun CountBoard(b: Board, marked: SnapshotStateList<Int>, joined: Boolean, locked: Boolean, onJoin: () -> Unit) {
+    val small = b.total > 10
+    var dragY by remember(b) { mutableFloatStateOf(0f) }
+
+    @Composable
+    fun Obj(i: Int, gone: Boolean) {
+        val on = i in marked && !gone
+        val scale by animateFloatAsState(if (on) 1.18f else 1f, spring(dampingRatio = 0.4f), label = "obj")
+        Box(
+            Modifier.padding(2.dp).size(if (small) 40.dp else 52.dp)
+                .graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (gone) 0.3f else 1f }
+                .clip(CircleShape).background(if (on) Palette.Grass.copy(alpha = 0.35f) else Color.Transparent)
+                .border(3.dp, if (on) Palette.Grass else Color.Transparent, CircleShape)
+                .clickable(enabled = !locked && !gone) { if (i in marked) marked.remove(i) else marked.add(i) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(b.emoji, fontSize = if (small) 24.sp else 32.sp)
+            if (gone) Text("✖", color = Palette.Berry, fontSize = 26.sp, fontWeight = FontWeight.Black)
+        }
+    }
+
+    @Composable
+    fun Block(from: Int, until: Int, goneFrom: Int = Int.MAX_VALUE) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            (from until until).chunked(5).forEach { row -> Row { row.forEach { Obj(it, it >= goneFrom) } } }
+        }
+    }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        when (b.kind) {
+            1 -> if (joined) Block(0, b.total) else {
+                Block(0, b.groups[0])
+                Text("➕", fontSize = 26.sp)
+                // The second group can be dragged up to join the first.
+                Box(
+                    Modifier.offset { IntOffset(0, dragY.roundToInt()) }.pointerInput(b) {
+                        detectVerticalDragGestures(onDragEnd = { if (dragY < -40f) onJoin(); dragY = 0f }) { _, dy -> dragY = (dragY + dy).coerceIn(-220f, 0f) }
+                    },
+                ) { Block(b.groups[0], b.total) }
+                TextButton(onClick = onJoin, enabled = !locked) { Text(tr("🤝 Put them together (or drag up)", "🤝 Ziweke pamoja (au buruta juu)"), fontSize = 15.sp) }
+            }
+            2 -> {
+                Block(0, b.total, goneFrom = if (joined) b.total - b.remove else Int.MAX_VALUE)
+                if (!joined) TextButton(onClick = onJoin, enabled = !locked) { Text(tr("✂️ Take ${b.remove} away", "✂️ Toa ${b.remove}"), fontSize = 15.sp) }
+            }
+            3 -> {
+                var start = 0
+                val spans = b.groups.map { n -> (start to start + n).also { start += n } }
+                spans.chunked(2).forEach { line ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+                        line.forEach { (a, z) ->
+                            Box(Modifier.clip(RoundedCornerShape(16.dp)).border(2.dp, Palette.Orange, RoundedCornerShape(16.dp)).padding(4.dp)) { Block(a, z) }
+                        }
+                    }
+                }
+            }
+            else -> {
+                Block(0, b.total)
+                if (b.footer.isNotBlank()) Text(b.footer, fontSize = 34.sp)
+            }
+        }
+        if (!locked) Text(tr("Touch each one as you count.", "Gusa kila kimoja unapohesabu."), fontSize = 13.sp, color = Palette.Ink.copy(alpha = 0.6f))
+    }
 }

@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Screen { Onboarding, Town, WordHouse, TalkCafe, SayIt, Quiz, Stories, Games, Memory, Bubbles, Spell, KikoSays, Stickers, Parent, Setup, MicTest, Maths, Animals, Spot, CarPhotos, Art, Virtues }
+enum class Screen { Onboarding, Town, WordHouse, TalkCafe, SayIt, Quiz, Stories, Games, Memory, Bubbles, Spell, KikoSays, Stickers, Parent, Setup, MicTest, Maths, Animals, Spot, CarPhotos, Art, Virtues, Brain }
 
 @Composable
 fun TalkTownApp(app: TalkTownState) {
@@ -102,6 +102,7 @@ fun TalkTownApp(app: TalkTownState) {
             Screen.MicTest -> MicTestScreen(app, back)
             Screen.Maths -> MathsScreen(app, back)
             Screen.Art -> ArtScreen(app, back)
+            Screen.Brain -> BrainScreen(app, back)
             Screen.Virtues -> VirtuesScreen(app, back)
             Screen.Animals -> AnimalsScreen(app, back)
             Screen.Spot -> SpotScreen(app, back, go)
@@ -334,6 +335,7 @@ private fun places() = listOf(
     Place(Screen.Animals, "🐾", tr("Animal Farm", "Wanyama"), tr("Sounds & babies", "Sauti na watoto wao"), Color(0xFF5BB450)),
     Place(Screen.Art, "🎨", tr("Art Studio", "Sanaa"), tr("Draw and colour", "Chora na upake rangi"), Color(0xFFD6336C)),
     Place(Screen.Virtues, "🕊️", tr("Good Heart", "Moyo Mwema"), tr("Bible stories & virtues", "Hadithi za Biblia na maadili"), Color(0xFFB7791F)),
+    Place(Screen.Brain, "🧩", tr("Brain Games", "Michezo ya Akili"), tr("Chess, draughts, puzzles", "Sataranji, drafti, mafumbo"), Color(0xFF3B5BDB)),
     Place(Screen.Spot, "⏱️", tr("Quick Spot", "Tambua Haraka"), tr("Beat the clock", "Shindana na saa"), Color(0xFFE8590C)),
     Place(Screen.Quiz, "🏫", tr("Quiz School", "Maswali"), tr("Test yourself", "Jipime"), Color(0xFF8E5CF7)),
     Place(Screen.Stories, "📚", tr("Story Corner", "Hadithi"), tr("Listen to stories", "Sikiliza hadithi"), Color(0xFF14B8A6)),
