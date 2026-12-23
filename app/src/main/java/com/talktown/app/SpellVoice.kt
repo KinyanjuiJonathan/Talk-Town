@@ -1,6 +1,7 @@
 package com.talktown.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,6 +88,8 @@ private class VoiceSpeller(val app: TalkTownState) {
     var heardText by mutableStateOf("")
     var hint by mutableStateOf<String?>(null)
     var onWin: () -> Unit = {}
+    /** Letter keys on the screen: the word's letters mixed up, with two extra letters on hard words. */
+    var keys by mutableStateOf(listOf<Char>())
 
     val w: Word get() = pool[idx % pool.size]
     val word: String get() = w.text(lang).lowercase()
@@ -94,6 +97,7 @@ private class VoiceSpeller(val app: TalkTownState) {
 
     fun begin() {
         pos = 0; tries = 0; reveal = false; done = false; wrong = null; heardText = ""; hint = null
+        keys = (word.toList() + if (hard) ('a'..'z').filter { it !in word }.shuffled().take(2) else emptyList()).shuffled()
         talker.say(tr("Spell the word: ${w.text(lang)}", "Tamka herufi za neno: ${w.text(lang)}"), lang, true, onHeard = { heard(it) })
     }
 
@@ -101,6 +105,30 @@ private class VoiceSpeller(val app: TalkTownState) {
     fun repeatWord() = talker.say(w.text(lang), lang, true, onHeard = { heard(it) })
     /** Kiko reads the letters out, then listens again so the child can copy them. */
     fun sayLetters() = talker.say(word.uppercase().toList().joinToString(", "), lang, true, onHeard = { heard(it) })
+
+    private fun win() {
+        done = true
+        solved++
+        app.progress.addStars(if (hard) 3 else 2)
+        app.progress.learn(w.id)
+        onWin()
+        talker.say("${Grader.praise(lang)} ${word.uppercase().toList().joinToString(", ")}. ${w.text(lang)}!", lang, false, onSpoken = { next() })
+    }
+
+    /** A letter key was tapped: it counts just like saying that letter. The mic keeps listening. */
+    fun tap(c: Char) {
+        if (done || pos >= word.length) return
+        hint = null
+        if (word[pos] == c) {
+            pos++
+            Sfx.play(Sfx.BOOP, 1f + pos * 0.06f)
+            if (pos >= word.length) win()
+        } else {
+            wrong = c
+            wrongTick++
+            tries++
+        }
+    }
 
     private fun heard(h: List<String>) {
         if (done) return
@@ -129,15 +157,7 @@ private class VoiceSpeller(val app: TalkTownState) {
             return
         }
         if (bestGain > 0) pos += bestGain
-        if (pos >= word.length) {
-            done = true
-            solved++
-            app.progress.addStars(if (hard) 3 else 2)
-            app.progress.learn(w.id)
-            onWin()
-            talker.say("${Grader.praise(lang)} ${word.uppercase().toList().joinToString(", ")}. ${w.text(lang)}!", lang, false, onSpoken = { next() })
-            return
-        }
+        if (pos >= word.length) { win(); return }
         if (bestWrong != null) {
             // A wrong letter flashes red and then goes away, so the child can try that letter again.
             wrong = bestWrong
@@ -149,7 +169,7 @@ private class VoiceSpeller(val app: TalkTownState) {
 }
 
 @Composable
-fun VoiceSpellGame(app: TalkTownState, back: () -> Unit, useTiles: () -> Unit) {
+fun VoiceSpellGame(app: TalkTownState, back: () -> Unit, modes: @Composable () -> Unit) {
     val ctl = remember { VoiceSpeller(app) }
     val cel = rememberCelebration()
     val lang = ctl.lang
@@ -161,20 +181,23 @@ fun VoiceSpellGame(app: TalkTownState, back: () -> Unit, useTiles: () -> Unit) {
     LaunchedEffect(ctl.wrongTick) {
         if (ctl.wrong != null) { delay(1100); ctl.wrong = null }
     }
-    DisposableEffect(ctl) { onDispose { ctl.talker.cancel() } }
+    DisposableEffect(ctl) {
+        Sfx.load()
+        onDispose { ctl.talker.cancel(); Sfx.release() }
+    }
 
     SkyBackground(top = Color(0xFFFFCB9A), bottom = Color(0xFFFFF4E8)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             ScreenHeader(tr("Spell It!", "Tamka Herufi!"), "🔤", back, app.progress.stars)
             Column(Modifier.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                TextButton(onClick = { ctl.talker.cancel(); useTiles() }) { Text(tr("👆 Use letter tiles instead", "👆 Tumia vigae vya herufi"), fontSize = 16.sp) }
+                modes()
                 Text(
                     (if (ctl.hard) tr("⭐⭐⭐ Hard", "⭐⭐⭐ Ngumu") else tr("⭐ Easy", "⭐ Rahisi")) + "   •   " + tr("Solved: ${ctl.solved}", "Umeweza: ${ctl.solved}"),
                     fontWeight = FontWeight.Bold, color = if (ctl.hard) Palette.Berry else Palette.Grass,
                 )
                 Text(ctl.w.emoji, fontSize = 100.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Say the letters one by one", "Tamka herufi moja moja"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+                    Text(tr("Say or tap the letters, one by one", "Tamka au gusa herufi, moja moja"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
                     Spacer(Modifier.width(8.dp))
                     Box(Modifier.clip(RoundedCornerShape(50)).background(Palette.Sea.copy(alpha = 0.15f)).padding(2.dp)) {
                         TextButton(onClick = { ctl.repeatWord() }) { Text("🔊", fontSize = 20.sp) }
@@ -200,6 +223,26 @@ fun VoiceSpellGame(app: TalkTownState, back: () -> Unit, useTiles: () -> Unit) {
                                 Text(letter.uppercase(), fontSize = 26.sp, fontWeight = FontWeight.Black,
                                     color = if (i < ctl.pos || isWrong) Color.White else Color.Gray)
                             }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                // Letter keys: tapping one is the same as saying it. Keys already used turn grey.
+                val usedKeys = remember(ctl.keys, ctl.pos) {
+                    val used = mutableSetOf<Int>()
+                    for (ch in word.take(ctl.pos)) ctl.keys.indices.firstOrNull { it !in used && ctl.keys[it] == ch }?.let { used += it }
+                    used
+                }
+                ctl.keys.indices.chunked(6).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+                        row.forEach { k ->
+                            val used = k in usedKeys
+                            Box(
+                                Modifier.size(50.dp).shadow(if (used) 0.dp else 5.dp, RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp))
+                                    .background(if (used) Color(0xFFE2E8F0) else Palette.Orange)
+                                    .clickable(enabled = !used && !ctl.done) { ctl.tap(ctl.keys[k]) },
+                                contentAlignment = Alignment.Center,
+                            ) { Text(ctl.keys[k].uppercase(), fontSize = 26.sp, fontWeight = FontWeight.Black, color = Color.White) }
                         }
                     }
                 }

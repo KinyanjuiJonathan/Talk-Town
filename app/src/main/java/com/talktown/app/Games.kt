@@ -7,6 +7,7 @@ import android.media.AudioTrack
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -439,11 +440,25 @@ private fun BalloonParty(app: TalkTownState, seconds: Int, onDone: (Int) -> Unit
 
 // ================================================================ Spell It
 
+/** The ways to spell: by voice, by putting mixed-up letters in order, by filling the gaps, or on the keyboard. */
+@Composable
+private fun SpellModes(mode: Int, voice: Boolean, onPick: (Int) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(
+            0 to tr("🎤 Voice", "🎤 Sauti"), 1 to tr("🔤 Mix-up", "🔤 Changanya"),
+            2 to tr("🧩 Fill the gaps", "🧩 Jaza mapengo"), 3 to tr("⌨️ Keyboard", "⌨️ Kibodi"),
+        ).forEach { (m, label) -> if (m != 0 || voice) FilterChip(mode == m, { onPick(m) }, { Text(label) }) }
+    }
+}
+
 @Composable
 fun SpellGame(app: TalkTownState, back: () -> Unit) {
-    var voice by remember { mutableStateOf(app.listener.available && app.micGranted()) }
-    if (voice) { VoiceSpellGame(app, back) { voice = false }; return }
-    val askMic = rememberMicRequest { ok -> if (ok) voice = true }
+    var mode by remember { mutableIntStateOf(if (app.listener.available && app.micGranted()) 0 else 1) }
+    val askMic = rememberMicRequest { ok -> if (ok) mode = 0 }
+    val modes: @Composable () -> Unit = {
+        SpellModes(mode, app.listener.available) { m -> if (m == 0 && !app.micGranted()) askMic() else mode = m }
+    }
+    if (mode == 0) { VoiceSpellGame(app, back, modes); return }
     val lang = AppLang.lang
     val band = app.progress.ageBand
     val pool = remember(lang) { Words.spellable(lang, band).shuffled() }
@@ -453,24 +468,39 @@ fun SpellGame(app: TalkTownState, back: () -> Unit) {
     val word = w.text(lang).lowercase()
     // Easy shows exactly the letters needed; hard hides them among extra letters on most words.
     var hard by remember { mutableStateOf(band >= 2) }
-    var typing by remember { mutableStateOf(false) }
-    val tiles = remember(idx, lang, hard) {
-        val extra = if (hard && idx % 3 != 2) List(if (word.length <= 4) 2 else 3) { ('a'..'z').random() } else emptyList()
-        var t = (word.toList() + extra).withIndex().shuffled()
-        if (t.take(word.length).map { it.value } == word.toList()) t = t.reversed()
+    val typing = mode == 3
+    val gaps = mode == 2
+    // The places the child has to fill. In "Fill the gaps" the other letters are already in place.
+    val holes = remember(idx, lang, hard, gaps) {
+        if (!gaps) word.indices.toList()
+        else {
+            val n = (if (!hard) (if (word.length <= 4) 1 else 2) else maxOf(2, (word.length + 1) / 2)).coerceIn(1, maxOf(1, word.length - 1))
+            word.indices.shuffled().take(n).sorted()
+        }
+    }
+    val need = holes.map { word[it] }.joinToString("")
+    val tiles = remember(idx, lang, hard, gaps) {
+        val extra = when {
+            // A gap needs wrong letters beside the right one, or there would be nothing to choose.
+            gaps -> ('a'..'z').filter { it !in need }.shuffled().take(if (hard) 4 else 2)
+            hard && idx % 3 != 2 -> List(if (word.length <= 4) 2 else 3) { ('a'..'z').random() }
+            else -> emptyList()
+        }
+        var t = (need.toList() + extra).withIndex().shuffled()
+        if (!gaps && t.take(need.length).map { it.value } == need.toList()) t = t.reversed()
         t
     }
-    val chosen = remember(idx, lang, hard) { mutableStateListOf<Int>() }
-    var typed by remember(idx, lang, hard, typing) { mutableStateOf("") }
-    var status by remember(idx, lang) { mutableIntStateOf(0) } // 0 playing, 1 right, 2 wrong
+    val chosen = remember(idx, lang, hard, mode) { mutableStateListOf<Int>() }
+    var typed by remember(idx, lang, hard, mode) { mutableStateOf("") }
+    var status by remember(idx, lang, hard, mode) { mutableIntStateOf(0) } // 0 playing, 1 right, 2 wrong
     val scope = rememberCoroutineScope()
     val cel = rememberCelebration()
     val built = if (typing) typed else chosen.joinToString("") { k -> tiles[k].value.toString() }
 
     LaunchedEffect(idx, lang) { delay(300); app.say(w.text(lang), lang) }
     LaunchedEffect(built) {
-        if (built.length == word.length && status == 0) {
-            if (built == word) {
+        if (built.length == need.length && status == 0) {
+            if (built == need) {
                 status = 1; solved++
                 app.progress.addStars(2); app.progress.learn(w.id)
                 cel.fire()
@@ -488,18 +518,15 @@ fun SpellGame(app: TalkTownState, back: () -> Unit) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             ScreenHeader(tr("Spell It!", "Tamka Herufi!"), "🔤", back, app.progress.stars)
             Column(Modifier.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (app.listener.available) TextButton(onClick = { if (app.micGranted()) voice = true else askMic() }) {
-                    Text(tr("🎤 Spell with my voice", "🎤 Tamka herufi kwa sauti"), fontSize = 16.sp)
-                }
+                modes()
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(!hard, { hard = false }, { Text(tr("🙂 Easy", "🙂 Rahisi")) })
                     FilterChip(hard, { hard = true }, { Text(tr("💪 Hard", "💪 Ngumu")) })
-                    FilterChip(typing, { typing = !typing }, { Text(tr("⌨️ Keyboard", "⌨️ Kibodi")) })
                 }
                 Text(tr("Solved: $solved", "Umeweza: $solved"), fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.padding(top = 8.dp))
                 Text(w.emoji, fontSize = 110.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Listen and spell", "Sikiliza na uandike"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+                    Text(if (gaps) tr("Fill in the missing letters", "Jaza herufi zinazokosekana") else tr("Listen and spell", "Sikiliza na uandike"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
                     Spacer(Modifier.width(8.dp))
                     SpeakChip(app, w.text(lang), lang)
                 }
@@ -507,11 +534,13 @@ fun SpellGame(app: TalkTownState, back: () -> Unit) {
                 // answer slots
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     word.indices.forEach { i ->
-                        val ch = built.getOrNull(i)?.toString() ?: ""
-                        val bg = when (status) { 1 -> Palette.Grass; 2 -> Palette.Berry; else -> Color.White }
+                        val h = holes.indexOf(i)
+                        // A letter that is already given (h < 0) sits in a tinted box; a gap is white until it is filled.
+                        val ch = if (h < 0) word[i].toString() else built.getOrNull(h)?.toString() ?: ""
+                        val bg = when { h < 0 -> Color(0xFFFFE3C2); status == 1 -> Palette.Grass; status == 2 -> Palette.Berry; else -> Color.White }
                         Box(Modifier.size(width = 40.dp, height = 50.dp).shadow(3.dp, RoundedCornerShape(12.dp))
                             .clip(RoundedCornerShape(12.dp)).background(bg), contentAlignment = Alignment.Center) {
-                            Text(ch.uppercase(), fontSize = 26.sp, fontWeight = FontWeight.Black, color = if (status == 0) Palette.Ink else Color.White)
+                            Text(ch.uppercase(), fontSize = 26.sp, fontWeight = FontWeight.Black, color = if (status == 0 || h < 0) Palette.Ink else Color.White)
                         }
                     }
                 }
