@@ -1,6 +1,10 @@
 package com.talktown.app
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.border
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -22,8 +26,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -472,6 +474,15 @@ fun SpellGame(app: TalkTownState, back: () -> Unit) {
     var hard by remember { mutableStateOf(band >= 2) }
     val typing = mode == 3
     val gaps = mode == 2
+    // Talk Town's own keyboard: it opens when keyboard mode is chosen, tucks away after a right answer,
+    // and comes back when the typing box is tapped.
+    var kbOpen by remember { mutableStateOf(false) }
+    var abc by remember { mutableStateOf(band < 2) }
+    LaunchedEffect(mode) { kbOpen = mode == 3 }
+    DisposableEffect(Unit) {
+        Sfx.load()
+        onDispose { Sfx.release() }
+    }
     // The places the child has to fill. In "Fill the gaps" the other letters are already in place.
     val holes = remember(idx, lang, hard, gaps) {
         if (!gaps) word.indices.toList()
@@ -506,6 +517,7 @@ fun SpellGame(app: TalkTownState, back: () -> Unit) {
                 status = 1; solved++
                 app.progress.addStars(2); app.progress.learn(w.id)
                 cel.fire()
+                kbOpen = false
                 app.say("${Grader.praise(lang)} ${w.text(lang)}", lang)
                 // Move on by itself once the praise has been heard.
                 delay(2600)
@@ -519,11 +531,6 @@ fun SpellGame(app: TalkTownState, back: () -> Unit) {
         }
     }
 
-    // In keyboard mode the phone's keyboard opens by itself for each new word.
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(typing, idx) {
-        if (typing) { delay(250); try { focus.requestFocus() } catch (_: Exception) { } }
-    }
     // Keys count as used once their letter is in the answer, whether it was tapped or typed.
     val usedTiles = if (!typing) chosen.toSet() else {
         val used = mutableSetOf<Int>()
@@ -581,20 +588,25 @@ fun SpellGame(app: TalkTownState, back: () -> Unit) {
                 }
                 if (typing) {
                     Spacer(Modifier.height(14.dp))
-                    // The letter keys work here too: tap them or use the phone's keyboard, whichever is easier.
+                    // The mixed-up letter keys work here too, beside the big keyboard.
                     tileKeys()
                     Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = typed,
-                        onValueChange = { v -> if (status == 0) typed = v.lowercase().filter { it.isLetter() || it in word }.take(word.length) },
-                        singleLine = true,
-                        label = { Text(tr("Type the word here", "Andika neno hapa")) },
-                        textStyle = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                    )
-                    Text(tr("Tap the letters above or type on the keyboard.", "Gusa herufi hapo juu au andika kwa kibodi."),
-                        fontSize = 14.sp, color = Palette.Ink.copy(alpha = 0.7f), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+                    Box(
+                        Modifier.fillMaxWidth().shadow(3.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(Color.White)
+                            .border(3.dp, if (kbOpen) AppTheme.accent else Color(0xFFE2E8F0), RoundedCornerShape(18.dp))
+                            .clickable { kbOpen = true }.padding(vertical = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            when {
+                                typed.isNotEmpty() -> typed.uppercase().toList().joinToString(" ")
+                                kbOpen -> tr("Type the word…", "Andika neno…")
+                                else -> tr("⌨️ Tap here to type", "⌨️ Gusa hapa kuandika")
+                            },
+                            fontSize = if (typed.isEmpty()) 18.sp else 28.sp, fontWeight = FontWeight.Bold,
+                            color = if (typed.isEmpty()) Palette.Ink.copy(alpha = 0.55f) else Palette.Ink,
+                        )
+                    }
                 }
                 if (!typing) { Spacer(Modifier.height(22.dp)); tileKeys() }
                 Spacer(Modifier.height(18.dp))
@@ -602,11 +614,77 @@ fun SpellGame(app: TalkTownState, back: () -> Unit) {
                     FunButton(tr("⌫ Undo", "⌫ Futa"), Palette.Sea, Modifier.weight(1f), enabled = built.isNotEmpty() && status == 0) { if (typing) typed = typed.dropLast(1) else chosen.removeAt(chosen.lastIndex) }
                     FunButton(if (status == 1) tr("Next ▶", "Ijayo ▶") else tr("Skip ▶", "Ruka ▶"), Palette.Grass, Modifier.weight(1f)) { idx++ }
                 }
-                Spacer(Modifier.height(30.dp))
+                // Room to scroll everything above the keyboard while it is open.
+                Spacer(Modifier.height(if (typing && kbOpen) (if (abc) 320.dp else 260.dp) else 30.dp))
             }
+        }
+        AnimatedVisibility(
+            visible = typing && kbOpen, modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically { it }, exit = slideOutVertically { it },
+        ) {
+            KidKeyboard(
+                abc, onLayout = { abc = !abc }, onClose = { kbOpen = false },
+                onDelete = { if (status == 0) typed = typed.dropLast(1); Haptic.buzz(app.context, 12) },
+                onKey = { ch ->
+                    if (status == 0 && typed.length < word.length) {
+                        typed += ch
+                        Sfx.play(Sfx.BOOP, 1.1f + typed.length * 0.05f)
+                        Haptic.buzz(app.context, 12)
+                        app.say(ch.toString(), lang)
+                    }
+                },
+            )
         }
         CelebrationLayer(cel)
     }
+}
+
+private val keyColours = listOf(
+    Color(0xFFFF5C8A), Color(0xFFFF8C42), Color(0xFFF2A900), Color(0xFF3CC46A), Color(0xFF14B8A6), Color(0xFF00A6F4), Color(0xFF8E5CF7),
+)
+
+/** A big, colourful keyboard of capital letters for small fingers, in ABC order or laid out like a real keyboard. */
+@Composable
+private fun KidKeyboard(abc: Boolean, onLayout: () -> Unit, onClose: () -> Unit, onDelete: () -> Unit, onKey: (Char) -> Unit) {
+    val rows = if (abc) listOf("ABCDEFG", "HIJKLMN", "OPQRSTU", "VWXYZ") else listOf("QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")
+    val widest = rows.first().length.toFloat()
+    val top = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+    Column(
+        Modifier.fillMaxWidth().shadow(18.dp, top).clip(top).background(Color(0xFFFFFBF2))
+            // Swallow taps between the keys so they don't reach the page underneath.
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { }
+            .padding(start = 6.dp, end = 6.dp, bottom = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onLayout) { Text(if (abc) "⌨️ QWERTY" else "🔤 ABC", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onClose) { Text(tr("Hide ⌄", "Ficha ⌄"), fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+        }
+        rows.forEachIndexed { r, row ->
+            val last = r == rows.lastIndex
+            val deleteWide = if (abc) 2f else 1.5f
+            // Shorter rows are padded at the sides so every key is the same width.
+            val side = (widest - row.length - (if (last) deleteWide else 0f)) / 2f
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (side > 0f) Spacer(Modifier.weight(side))
+                row.forEachIndexed { c, ch ->
+                    KeyCap(ch.toString(), keyColours[(c + r * 2) % keyColours.size], Modifier.weight(1f), tall = abc) { onKey(ch.lowercaseChar()) }
+                }
+                if (last) KeyCap("⌫", Color(0xFF64748B), Modifier.weight(deleteWide), tall = abc, onClick = onDelete)
+                if (side > 0f) Spacer(Modifier.weight(side))
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyCap(label: String, color: Color, modifier: Modifier, tall: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier.height(if (tall) 54.dp else 50.dp).shadow(3.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp))
+            .background(Brush.verticalGradient(listOf(color, color.copy(alpha = 0.82f)))).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, fontSize = if (tall) 24.sp else 20.sp, fontWeight = FontWeight.Black, color = Color.White) }
 }
 
 // ================================================================ Kiko Says — a moving and listening game
