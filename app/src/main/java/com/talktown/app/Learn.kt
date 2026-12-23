@@ -852,15 +852,17 @@ private fun StoryReader(app: TalkTownState, story: Story, onExit: () -> Unit) {
     var qIdx by remember(story) { mutableIntStateOf(0) }
     var picked by remember(story) { mutableIntStateOf(-1) }
     var correct by remember(story) { mutableIntStateOf(0) }
+    var gems by remember(story) { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val cel = rememberCelebration()
     val reading = page < story.pages.size
 
     fun text(p: Page) = if (sw) p.sw else p.en
     LaunchedEffect(story, page, qIdx) {
+        // Story pages read themselves aloud (see StoryPageView), so only questions and the ending are spoken here.
+        if (reading) return@LaunchedEffect
         delay(300)
-        if (reading) app.say(text(story.pages[page]), lang)
-        else if (qIdx < story.questions.size) {
+        if (qIdx < story.questions.size) {
             val q = story.questions[qIdx]
             app.say(if (sw) q.sw else q.en, lang)
         } else {
@@ -879,20 +881,9 @@ private fun StoryReader(app: TalkTownState, story: Story, onExit: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (reading) {
-                    val p = story.pages[page]
-                    WhiteCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(p.emoji, fontSize = 120.sp)
-                            Text(text(p), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, textAlign = TextAlign.Center)
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(tr("Page ${page + 1} / ${story.pages.size}", "Ukurasa ${page + 1} / ${story.pages.size}"), color = Palette.Ink, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        FunButton("◀", Palette.Sea, Modifier.weight(1f), enabled = page > 0) { page -= 1 }
-                        FunButton("🔊", Palette.Orange, Modifier.weight(1f)) { app.say(text(p), lang) }
-                        FunButton("▶", Palette.Grass, Modifier.weight(1f)) { page += 1 }
+                    StoryPageView(app, story, page, gems, onPrev = { page -= 1 }) { collected ->
+                        if (collected) gems += 1
+                        page += 1
                     }
                 } else if (qIdx < story.questions.size) {
                     val q = story.questions[qIdx]
@@ -915,9 +906,10 @@ private fun StoryReader(app: TalkTownState, story: Story, onExit: () -> Unit) {
                 } else {
                     Text("🎉", fontSize = 100.sp)
                     Text(tr("The End!", "Mwisho!"), fontSize = 40.sp, fontWeight = FontWeight.Black, color = Palette.Ink)
+                    if (gems > 0) Text(tr("You collected $gems treasures! 💎", "Umekusanya hazina $gems! 💎"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
                     Text("$correct / ${story.questions.size} ✔️   +${correct + 1} ⭐", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
                     Spacer(Modifier.height(20.dp))
-                    FunButton(tr("📖 Read it again", "📖 Soma tena"), Palette.Teal, Modifier.fillMaxWidth()) { page = 0; qIdx = 0; correct = 0 }
+                    FunButton(tr("📖 Read it again", "📖 Soma tena"), Palette.Teal, Modifier.fillMaxWidth()) { page = 0; qIdx = 0; correct = 0; gems = 0 }
                     Spacer(Modifier.height(10.dp))
                     FunButton(tr("📚 More stories", "📚 Hadithi zaidi"), Palette.Grass, Modifier.fillMaxWidth(), onClick = onExit)
                 }

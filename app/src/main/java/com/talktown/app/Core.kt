@@ -31,6 +31,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -308,12 +309,19 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
     var swahiliOk by mutableStateOf(false)
         private set
     var rate = 0.95f
+    /** Where in the sentence the voice is right now (character position), or -1 if this voice does not report it. */
+    var wordStart by mutableIntStateOf(-1)
+        private set
+    /** When the sentence being spoken began (uptime in milliseconds). */
+    var startedAt by mutableLongStateOf(0L)
+        private set
 
     override fun onInit(status: Int) {
         val t = tts ?: return
         if (status != TextToSpeech.SUCCESS) return
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) { main.post { speaking = true } }
+            override fun onStart(utteranceId: String?) { main.post { speaking = true; wordStart = -1; startedAt = SystemClock.uptimeMillis() } }
+            override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) { main.post { wordStart = start } }
             override fun onDone(utteranceId: String?) { finish(utteranceId, false) }
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) { finish(utteranceId, false) }
@@ -425,6 +433,7 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
         t.setPitch(pitch ?: if (style == VoiceStyle.Friend) VoiceNow.friendPitch else style.pitch)
         val clean = text.replace(Regex("[\\p{So}\\p{Cn}\\uFE0F\\u200D]"), " ").replace("_____", ", blank, ")
         val id = "tt" + (counter++)
+        wordStart = -1
         if (onDone != null) callbacks[id] = onDone
         val result = t.speak(clean, if (queue) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH, null, id)
         if (result == TextToSpeech.ERROR) {
