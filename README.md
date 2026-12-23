@@ -12,6 +12,7 @@ A colourful, fully **offline** Android app that helps children aged **1–10** s
 | 🎤 **Say It!** | Pronunciation practice for words and full sentences, scored with 1–3 stars. |
 | 🏫 **Quiz School** | Auto-generated graded quizzes: picture → word, listen → picture, translate, fill the gap. Difficulty follows the child's age group. |
 | 📚 **Story Corner** | Illustrated bilingual stories read aloud (including a Swahili proverb), followed by comprehension questions. |
+| ⏱️ **Quick Spot and Car Garage** | A timed naming game with 87 built-in car photos, including a "Sports and rare cars" set. The Car Garage shows one car at a time and reads out its engine facts: turbo, supercharger or neither, horsepower and top speed. |
 | 🎡 **Games Park** | Memory Match, Bubble Pop, Spell It! and **Kiko Says** (a get-up-and-move listening game). |
 | 🌟 **Sticker Album** | One new sticker for every 10 stars, plus a 🎁 daily gift, a 🔥 daily streak and a ✨ Word of the Day on the home screen. |
 | 🔒 **Grown-ups' Corner** | Behind a maths gate. It shows a progress report and lets you change age group, learning focus and voice speed. It also checks offline voices and listening, checks for updates and resets progress. |
