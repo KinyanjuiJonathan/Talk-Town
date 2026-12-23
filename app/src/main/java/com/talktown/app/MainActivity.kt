@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Screen { Onboarding, Town, WordHouse, TalkCafe, SayIt, Quiz, Stories, Games, Memory, Bubbles, Spell, KikoSays, Stickers, Parent, Setup, MicTest, Maths, Animals, Spot, CarPhotos, Art, Virtues, Brain, Friend }
+enum class Screen { Onboarding, Town, WordHouse, TalkCafe, SayIt, Quiz, Stories, Games, Memory, Bubbles, Spell, KikoSays, Stickers, Parent, Setup, MicTest, Maths, Animals, Spot, CarPhotos, Art, Virtues, Brain, Friend, Geo }
 
 @Composable
 fun TalkTownApp(app: TalkTownState) {
@@ -78,7 +78,7 @@ fun TalkTownApp(app: TalkTownState) {
     // Each part of the town has its own voice.
     VoiceNow.style = when (stack.last()) {
         Screen.Friend -> VoiceStyle.Friend
-        Screen.Maths, Screen.Quiz, Screen.Spell, Screen.Brain -> VoiceStyle.Teacher
+        Screen.Maths, Screen.Quiz, Screen.Spell, Screen.Brain, Screen.Geo -> VoiceStyle.Teacher
         Screen.Stories, Screen.Virtues -> VoiceStyle.Storyteller
         else -> VoiceStyle.Kiko
     }
@@ -111,6 +111,7 @@ fun TalkTownApp(app: TalkTownState) {
             Screen.Art -> ArtScreen(app, back)
             Screen.Brain -> BrainScreen(app, back)
             Screen.Friend -> FriendScreen(app, back)
+            Screen.Geo -> GeoScreen(app, back)
             Screen.Virtues -> VirtuesScreen(app, back)
             Screen.Animals -> AnimalsScreen(app, back)
             Screen.Spot -> SpotScreen(app, back, go)
@@ -345,6 +346,7 @@ private fun places() = listOf(
     Place(Screen.Art, "🎨", tr("Art Studio", "Sanaa"), tr("Draw and colour", "Chora na upake rangi"), Color(0xFFD6336C)),
     Place(Screen.Virtues, "🕊️", tr("Good Heart", "Moyo Mwema"), tr("Bible stories & virtues", "Hadithi za Biblia na maadili"), Color(0xFFB7791F)),
     Place(Screen.Brain, "🧩", tr("Brain Games", "Michezo ya Akili"), tr("Chess, draughts, puzzles", "Sataranji, drafti, mafumbo"), Color(0xFF3B5BDB)),
+    Place(Screen.Geo, "🌍", tr("World Explorer", "Mvumbuzi wa Dunia"), tr("Countries, maps & flags", "Nchi, ramani na bendera"), Color(0xFF14B8A6)),
     Place(Screen.Spot, "⏱️", tr("Quick Spot", "Tambua Haraka"), tr("Beat the clock", "Shindana na saa"), Color(0xFFE8590C)),
     Place(Screen.Quiz, "🏫", tr("Quiz School", "Maswali"), tr("Test yourself", "Jipime"), Color(0xFF8E5CF7)),
     Place(Screen.Stories, "📚", tr("Story Corner", "Hadithi"), tr("Listen to stories", "Sikiliza hadithi"), Color(0xFF14B8A6)),
