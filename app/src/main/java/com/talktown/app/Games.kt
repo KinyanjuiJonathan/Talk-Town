@@ -22,6 +22,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -505,11 +507,44 @@ fun SpellGame(app: TalkTownState, back: () -> Unit) {
                 app.progress.addStars(2); app.progress.learn(w.id)
                 cel.fire()
                 app.say("${Grader.praise(lang)} ${w.text(lang)}", lang)
+                // Move on by itself once the praise has been heard.
+                delay(2600)
+                idx++
             } else {
                 status = 2
                 app.say(Grader.tryAgain(lang), lang)
                 delay(1000)
                 chosen.clear(); typed = ""; status = 0
+            }
+        }
+    }
+
+    // In keyboard mode the phone's keyboard opens by itself for each new word.
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(typing, idx) {
+        if (typing) { delay(250); try { focus.requestFocus() } catch (_: Exception) { } }
+    }
+    // Keys count as used once their letter is in the answer, whether it was tapped or typed.
+    val usedTiles = if (!typing) chosen.toSet() else {
+        val used = mutableSetOf<Int>()
+        for (ch in typed) tiles.indices.firstOrNull { it !in used && tiles[it].value == ch }?.let { used += it }
+        used
+    }
+    val tileKeys: @Composable () -> Unit = {
+        tiles.indices.chunked(5).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 5.dp)) {
+                row.forEach { k ->
+                    val used = k in usedTiles
+                    Box(
+                        Modifier.size(56.dp).shadow(if (used) 0.dp else 5.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp))
+                            .background(if (used) Color(0xFFE2E8F0) else Palette.Orange)
+                            .clickable(enabled = !used && status == 0 && built.length < need.length) {
+                                if (typing) typed += tiles[k].value else chosen.add(k)
+                                app.say(tiles[k].value.toString(), lang)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(tiles[k].value.uppercase(), fontSize = 28.sp, fontWeight = FontWeight.Black, color = Color.White) }
+                }
             }
         }
     }
@@ -545,7 +580,10 @@ fun SpellGame(app: TalkTownState, back: () -> Unit) {
                     }
                 }
                 if (typing) {
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(14.dp))
+                    // The letter keys work here too: tap them or use the phone's keyboard, whichever is easier.
+                    tileKeys()
+                    Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = typed,
                         onValueChange = { v -> if (status == 0) typed = v.lowercase().filter { it.isLetter() || it in word }.take(word.length) },
@@ -553,29 +591,12 @@ fun SpellGame(app: TalkTownState, back: () -> Unit) {
                         label = { Text(tr("Type the word here", "Andika neno hapa")) },
                         textStyle = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     )
-                    Text(tr("The letters are mixed up below. Put them in the right order.", "Herufi zimechanganywa hapa chini. Zipange vizuri."),
+                    Text(tr("Tap the letters above or type on the keyboard.", "Gusa herufi hapo juu au andika kwa kibodi."),
                         fontSize = 14.sp, color = Palette.Ink.copy(alpha = 0.7f), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
                 }
-                Spacer(Modifier.height(22.dp))
-                // letter tiles
-                tiles.indices.chunked(5).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 5.dp)) {
-                        row.forEach { k ->
-                            val used = !typing && k in chosen
-                            Box(
-                                Modifier.size(56.dp).shadow(if (used) 0.dp else 5.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp))
-                                    .background(if (used) Color(0xFFE2E8F0) else Palette.Orange)
-                                    .clickable(enabled = !typing && !used && status == 0) {
-                                        chosen.add(k)
-                                        app.say(tiles[k].value.toString(), lang)
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) { Text(tiles[k].value.uppercase(), fontSize = 28.sp, fontWeight = FontWeight.Black, color = Color.White) }
-                        }
-                    }
-                }
+                if (!typing) { Spacer(Modifier.height(22.dp)); tileKeys() }
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     FunButton(tr("⌫ Undo", "⌫ Futa"), Palette.Sea, Modifier.weight(1f), enabled = built.isNotEmpty() && status == 0) { if (typing) typed = typed.dropLast(1) else chosen.removeAt(chosen.lastIndex) }
