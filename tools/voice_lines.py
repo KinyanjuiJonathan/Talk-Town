@@ -6,11 +6,17 @@ import glob, os, re, unicodedata, hashlib
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../app/src/main/java/com/talktown/app")
 SKIP = {"Setup.kt", "MicTest.kt", "Updater.kt", "Ui.kt", "Clips.kt", "Rewards.kt"}
+# Recordings that came out unclear, and Swahili names an English voice should not say. The phone's voice says these.
+UNCLEAR = """vroom vroom|aww|knee|walk|four|wow|phew|roar|gitega|tortoise|kobe the tortoise|aunt|lorry|hop like a frog|ho ho|eye
+|start the clock|ugali|jambo|huye|maun|wau|msumbiji|misri|afrika|madagaska|aljeria|kameruni|ufaransa|uswidi|norwei|ugiriki|urusi
+|marekani|kanada|meksiko|nyuzilandi|yaoundé|stockholm|bergen|ottawa|swakopmund|jina lako ni nani|kiswahili|uturuki|ureno|uingereza
+|ujerumani|moroko|senegali|magari|vumbua|amerika kaskazini|tujifunze lugha gani kwanza|dire dawa|i4|porsche cayenne|abuja|osaka"""
+UNCLEAR = {x.strip() for x in UNCLEAR.replace("\n", "").split("|")}
 LIT = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 SW = set("""ni na ya wa kwa la za cha vya hii hiki hili huyu wewe mimi yako yangu wako wangu lako langu katika kutoka gani nini
 sana tena hebu gari kubwa mtu watu mtoto mungu yesu hana ana nina una tuna lenye yenye mwenye kama kisha lakini hapana ndiyo bado
 kabisa zuri vizuri moja mbili tatu nne tano sita saba nane tisa kumi wapi nani ili kila hakuna rangi neno sasa pamoja jambo asante
-tafadhali rafiki leo siku chagua cha kufanya kutambua sehemu dunia kuhesabu kuzidisha""".split())
+tafadhali rafiki leo siku chagua cha kufanya kutambua sehemu dunia kuhesabu kuzidisha jina lako tujifunze lugha kwanza injini huvuta turbo wala supachaja kiingereza ulaya kusini hulima nyingi kiswahili""".split())
 EN = set("""the a an is are you your my it its i to of and in on for with what who how which can we he she they his her was were do
 does did this that from has have had yes no please thank not let's look say go be at by me when where why there them our up one two
 hello good very i'm it's don't good try well done that's you're wow""".split())
@@ -68,7 +74,8 @@ def literals():
             t = raw.replace('\\"', '"').replace("\\n", " ").replace("\\'", "'")
             if "\\" in t or not re.search(r"[A-Za-z]", t): continue
             toks = key(t).rstrip("?").split()
-            if not toks or t.startswith("•"): continue
+            if not toks or t.startswith("•") or "(?" in t or "[" in t or t.startswith("Deprecated"): continue
+            if len(toks) > 2 and all(len(w) <= 4 for w in toks) and t == t.lower() and t[-1] not in ".!?,": continue  # letter sounds to listen for
             if (len(toks) > 5 and t == t.lower() and t[-1] not in ".!?") or re.fullmatch(r"[a-z]{2}-[A-Z]{2}|[\d. ]+", t): continue
             if before.endswith('" sw '): continue
             if not after.startswith(" sw "):
@@ -86,7 +93,7 @@ def collect():
     for t in list(words()) + list(literals()):
         for s in sentences(t):
             s = " ".join(s.split()).strip()
-            out.setdefault(key(s), s)
+            if key(s).rstrip("?") not in UNCLEAR: out.setdefault(key(s), s)
     return out
 
 

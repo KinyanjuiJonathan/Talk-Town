@@ -1,8 +1,9 @@
 """Records Kiko's built-in British voice for every fixed line (see voice_lines.py).
 
 Needs: pip install sherpa-onnx==1.12.26 numpy, ffmpeg, and the unpacked model
-https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-en-v0_19.tar.bz2
-Run:   python3 make_voice_clips.py path/to/kokoro-en-v0_19
+https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2
+(the older kokoro-en-v0_19 adds a stray vowel to single words: "pig" comes out as "piggy")
+Run:   python3 make_voice_clips.py path/to/kokoro-multi-lang-v1_0
 Only missing clips are made, and clips for lines that have gone are deleted.
 """
 import os, subprocess, sys
@@ -10,7 +11,7 @@ import numpy as np
 import sherpa_onnx
 from voice_lines import collect, file_name
 
-EMMA = 7
+EMMA = 21
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../app/src/main/assets/voice/en-GB")
 
 
@@ -27,7 +28,8 @@ def tidy(a):
 
 def main(d):
     m = sherpa_onnx.OfflineTtsModelConfig(kokoro=sherpa_onnx.OfflineTtsKokoroModelConfig(
-        model=d + "/model.onnx", voices=d + "/voices.bin", tokens=d + "/tokens.txt", data_dir=d + "/espeak-ng-data"), num_threads=2)
+        model=d + "/model.onnx", voices=d + "/voices.bin", tokens=d + "/tokens.txt", data_dir=d + "/espeak-ng-data",
+        lexicon=d + "/lexicon-gb-en.txt," + d + "/lexicon-zh.txt"), num_threads=2)
     tts = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=m))
     os.makedirs(OUT, exist_ok=True)
     lines = {file_name(k): v for k, v in collect().items()}
