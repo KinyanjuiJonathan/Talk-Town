@@ -45,7 +45,7 @@ If listening isn't available for a language, the app switches to tap-the-answer 
 
 ## Kiko's recorded voice
 Fixed British English lines are recorded clips in `app/src/main/assets/voice/en-GB`, played by `Clips.kt`. They were generated with the Kokoro voice "Emma" (Apache 2.0). Lines that change (the child's name, sums), American English and Kiswahili use the phone's own voice.
-After changing any wording, run `python3 tools/make_voice_clips.py <model folder>` (setup is described at the top of that file) to record the new lines. A line without a clip is spoken by the phone. To add another language, put its clips in `assets/voice/<tag>`, for example `sw-KE`, using the same file names.
+After changing any wording, run `python3 tools/make_voice_clips.py <model folder>` (setup is described at the top of that file) to record the new lines. A line without a clip is spoken by the phone. Kiswahili lines are recorded with an Azure Kenyan voice by the "Record Kiswahili voice" action, which needs the repository secrets `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION`. To add another language, put its clips in `assets/voice/<tag>`, for example `sw-KE`, using the same file names.
 
 ## Updates
 Every push to `main` triggers GitHub Actions (`.github/workflows/build-release.yml`), which builds a signed APK and publishes it as a **GitHub Release** (`v1.0.<build number>`).

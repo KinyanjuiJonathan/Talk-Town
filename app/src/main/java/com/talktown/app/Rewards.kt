@@ -329,7 +329,7 @@ private fun VoicePicker(app: TalkTownState) {
             fontSize = 14.sp, color = Palette.Ink,
         )
         if (app.speaker.hasClips(tag)) Text(
-            "Automatic also uses Kiko's own recorded British voice, which needs no internet. The phone's voice says the parts that change, such as your child's name and sums.",
+            "Automatic also uses Kiko's own recorded voice, which needs no internet. The phone's voice says the parts that change, such as your child's name and sums.",
             fontSize = 14.sp, color = Palette.Ink,
         )
         Spacer(Modifier.height(6.dp))

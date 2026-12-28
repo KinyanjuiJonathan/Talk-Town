@@ -1,0 +1,47 @@
+name: Record Kiswahili voice
+
+# Started by hand. Records Kiko's Kiswahili lines with Azure and saves them on the kiswahili-voice branch.
+on:
+  workflow_dispatch:
+    inputs:
+      voice:
+        description: Voice
+        type: choice
+        default: sw-KE-ZuriNeural
+        options: [ sw-KE-ZuriNeural, sw-KE-RafikiNeural ]
+      limit:
+        description: How many lines to record (0 means all of them)
+        default: "0"
+
+permissions:
+  contents: write
+
+concurrency: record-kiswahili
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install --quiet --break-system-packages numpy
+      - name: Record
+        env:
+          AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
+          AZURE_SPEECH_REGION: ${{ secrets.AZURE_SPEECH_REGION }}
+          AZURE_VOICE: ${{ inputs.voice }}
+          LIMIT: ${{ inputs.limit }}
+        run: python3 tools/make_swahili_clips.py
+      - name: Save the clips on their own branch
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B kiswahili-voice
+          git add app/src/main/assets/voice/sw-KE || exit 0
+          git diff --cached --quiet && exit 0
+          git commit -m "Record Kiko's Kiswahili lines"
+          git push --force origin kiswahili-voice
