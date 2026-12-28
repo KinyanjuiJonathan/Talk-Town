@@ -1,4 +1,4 @@
-"""Collects the fixed English lines Talk Town says, split into sentences, from the Kotlin sources.
+"""Collects the fixed English and Kiswahili lines Talk Town says, split into sentences, from the Kotlin sources.
 
 key() and sentences() must stay the same as Clips.key() and Clips.sentences() in Clips.kt.
 """
@@ -97,5 +97,46 @@ def collect():
     return out
 
 
+def swahili_literals():
+    """The Kiswahili half of every English/Kiswahili pair, and lines that stand alone in Kiswahili."""
+    files = [f for f in sorted(glob.glob(SRC + "/*.kt")) if os.path.basename(f) not in SKIP]
+    texts = [(os.path.basename(f), re.sub(r'""".*?"""', '""', open(f, encoding="utf-8").read(), flags=re.S)) for f in files]
+    pairs = []  # certain pairs: tr("english", "kiswahili") and "english" sw "kiswahili"
+    for _, s in texts:
+        pairs += re.findall(r'\btr\(\s*"((?:[^"\\\n]|\\.)*)"\s*,\s*"((?:[^"\\\n]|\\.)*)"', s)
+        pairs += re.findall(r'"((?:[^"\\\n]|\\.)*)" sw "((?:[^"\\\n]|\\.)*)"', s)
+    en_vocab, sw_vocab = set(EN), set(SW)
+    for w in words(): en_vocab |= set(key(w).rstrip("?").split())
+    for w in swahili_words(): sw_vocab |= set(key(w).rstrip("?").split())
+    for e, w in pairs:
+        if "$" not in e + w:
+            en_vocab |= set(key(e).rstrip("?").split()); sw_vocab |= set(key(w).rstrip("?").split())
+    sure = {w for _, w in pairs}
+    for _, s in texts:
+        for m in LIT.finditer(s):
+            raw = m.group(1)
+            if "$" in raw or "{" in raw or "(?" in raw or "[" in raw or raw.startswith("•"): continue
+            t = raw.replace('\\"', '"').replace("\\n", " ").replace("\\'", "'")
+            toks = key(t).rstrip("?").split()
+            if "\\" in t or ";" in t or not toks or not re.search(r"[A-Za-z]", t): continue
+            if raw not in sure:
+                en = sum(w in en_vocab and w not in sw_vocab for w in toks)
+                sw = sum(w in sw_vocab and w not in en_vocab for w in toks)
+                if sw <= en: continue
+                if len(toks) == 1 and not t[0].isupper(): continue
+                if len(toks) > 5 and t == t.lower() and t[-1] not in ".!?": continue
+            yield t
+
+
+def collect_swahili():
+    out = {}
+    for t in list(swahili_words()) + list(swahili_literals()):
+        for s in sentences(t):
+            s = " ".join(s.split()).strip()
+            out.setdefault(key(s), s)
+    return out
+
+
 if __name__ == "__main__":
-    for k, v in collect().items(): print(v)
+    import sys
+    for k, v in (collect_swahili() if "sw" in sys.argv else collect()).items(): print(v)

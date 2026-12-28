@@ -8,7 +8,6 @@ Only missing clips are made, and clips for lines that have gone are deleted.
 """
 import os, subprocess, sys
 import numpy as np
-import sherpa_onnx
 from voice_lines import collect, file_name
 
 EMMA = 21
@@ -27,6 +26,7 @@ def tidy(a):
 
 
 def main(d):
+    import sherpa_onnx
     m = sherpa_onnx.OfflineTtsModelConfig(kokoro=sherpa_onnx.OfflineTtsKokoroModelConfig(
         model=d + "/model.onnx", voices=d + "/voices.bin", tokens=d + "/tokens.txt", data_dir=d + "/espeak-ng-data",
         lexicon=d + "/lexicon-gb-en.txt," + d + "/lexicon-zh.txt"), num_threads=2)
