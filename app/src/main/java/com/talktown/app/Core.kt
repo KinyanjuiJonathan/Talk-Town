@@ -293,6 +293,16 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = TextToSpeech(context.applicationContext, this)
     private val callbacks = ConcurrentHashMap<String, (Boolean) -> Unit>()
     private var counter = 0
+    private val clips = Clips(appContext)
+    /** Lines the phone's voice has been given and not finished. */
+    private val ttsLive = mutableSetOf<String>()
+    /** Lines waiting their turn while a clip plays, or a clip waiting for the phone's voice. */
+    private val waiting = ArrayDeque<Waiting>()
+    private class Waiting(val onDone: ((Boolean) -> Unit)?, val go: () -> Unit)
+    /** Counts clip lines, so a line that was stopped cannot finish later. */
+    private var clipLine = 0
+    private var clipPlaying = false
+    private var clipDone: ((Boolean) -> Unit)? = null
     private val british = Locale.UK
     private val american = Locale.US
     private val swahili = Locale("sw", "KE")
@@ -335,8 +345,10 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
     private fun finish(id: String?, interrupted: Boolean) {
         main.post {
             val cb = if (id != null) callbacks.remove(id) else null
-            if (callbacks.isEmpty()) speaking = false
+            if (id != null) ttsLive.remove(id)
+            if (callbacks.isEmpty() && !clipPlaying) speaking = false
             cb?.invoke(interrupted)
+            nextWaiting()
         }
     }
 
@@ -402,10 +414,52 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
     /** Speaks with one particular voice (used to preview voices). */
     fun preview(text: String, voice: Voice) {
         val t = tts ?: return
+        stopClips()
         t.voice = voice
         t.setSpeechRate(rate)
         t.setPitch(1.0f)
         t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "preview" + (counter++))
+    }
+
+    /** True when Kiko has his own recorded voice for a language. */
+    fun hasClips(tag: String): Boolean = clips.has(tag)
+
+    /** Recorded clips for [text], unless the grown-up has chosen one of the phone's voices instead. */
+    private fun clipsFor(text: String, tag: String, style: VoiceStyle): List<String>? =
+        if (preferred[tag] != null || preferred["${style.name}|$tag"] != null) null else clips.find(text, tag)
+
+    private fun nextWaiting() {
+        if (!clipPlaying && ttsLive.isEmpty()) waiting.removeFirstOrNull()?.go?.invoke()
+    }
+
+    /** Stops the clips and everything waiting behind them. */
+    private fun stopClips() {
+        val cut = listOfNotNull(clipDone) + waiting.mapNotNull { it.onDone }
+        clipLine++
+        clipDone = null
+        waiting.clear()
+        if (clipPlaying) { clipPlaying = false; clips.stop(); speaking = false }
+        cut.forEach { cb -> main.post { cb(true) } }
+    }
+
+    private fun playClips(files: List<String>, speed: Float, pitch: Float, onDone: ((Boolean) -> Unit)?, fallback: () -> Unit) {
+        val line = ++clipLine
+        clipDone = onDone
+        clipPlaying = true
+        wordStart = -1
+        startedAt = SystemClock.uptimeMillis()
+        speaking = true
+        clips.play(files, speed, pitch) { ok ->
+            // Posted, so the caller always gets its answer after speak() has returned.
+            main.post {
+                if (line == clipLine) {
+                    clipDone = null
+                    clipPlaying = false
+                    speaking = false
+                    if (ok) { onDone?.invoke(false); nextWaiting() } else fallback()
+                }
+            }
+        }
     }
 
     /**
@@ -413,11 +467,28 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
      * [onDone] is called on the main thread when speech ends; its argument is true if it was cut off.
      */
     fun speak(text: String, lang: Lang, queue: Boolean = false, us: Boolean? = null, pitch: Float? = null, onDone: ((Boolean) -> Unit)? = null) {
+        if (!queue) stopClips()
+        val style = VoiceNow.style
+        val tag = when { lang == Lang.SW -> "sw-KE"; us ?: AccentPref.us -> "en-US"; else -> "en-GB" }
+        val tone = pitch ?: if (style == VoiceStyle.Friend) VoiceNow.friendPitch else style.pitch
+        val files = clipsFor(text, tag, style)
+        val phone = { speakWithPhone(text, lang, queue, us, tone, style, tag, onDone) }
+        val clip = { if (files != null) playClips(files, rate * style.rate, tone, onDone, phone) }
+        val clipBusy = clipPlaying || waiting.isNotEmpty()
+        when {
+            queue && (clipBusy || (files != null && ttsLive.isNotEmpty())) -> waiting.addLast(Waiting(onDone, if (files != null) clip else phone))
+            files != null -> { ttsLive.clear(); tts?.stop(); clip() }
+            else -> phone()
+        }
+    }
+
+    /** Speaks with the phone's own voice, for lines that change (the child's name, sums) and languages without clips. */
+    private fun speakWithPhone(
+        text: String, lang: Lang, queue: Boolean, us: Boolean?, tone: Float, style: VoiceStyle, tag: String, onDone: ((Boolean) -> Unit)?,
+    ) {
         val t = tts
         if (t == null || !ready) { if (onDone != null) main.postDelayed({ onDone(false) }, 600); return }
         val wantUs = us ?: AccentPref.us
-        val tag = when { lang == Lang.SW -> "sw-KE"; wantUs -> "en-US"; else -> "en-GB" }
-        val style = VoiceNow.style
         val voice = pickVoice(tag, style) ?: if (lang == Lang.SW) pickVoice(if (wantUs) "en-US" else "en-GB", style) else null
         if (voice != null) {
             t.voice = voice
@@ -430,21 +501,29 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
             }
         }
         t.setSpeechRate(rate * style.rate)
-        t.setPitch(pitch ?: if (style == VoiceStyle.Friend) VoiceNow.friendPitch else style.pitch)
+        t.setPitch(tone)
         val clean = text.replace(Regex("[\\p{So}\\p{Cn}\\uFE0F\\u200D]"), " ").replace("_____", ", blank, ")
         val id = "tt" + (counter++)
         wordStart = -1
         if (onDone != null) callbacks[id] = onDone
+        if (!queue) ttsLive.clear()
+        ttsLive += id
         val result = t.speak(clean, if (queue) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH, null, id)
         if (result == TextToSpeech.ERROR) {
             callbacks.remove(id)
+            ttsLive.remove(id)
             if (onDone != null) main.post { onDone(false) }
         }
     }
 
-    fun stop() { tts?.stop() }
+    fun stop() {
+        stopClips()
+        ttsLive.clear()
+        tts?.stop()
+    }
 
     fun shutdown() {
+        stopClips()
         tts?.shutdown()
         tts = null
     }
