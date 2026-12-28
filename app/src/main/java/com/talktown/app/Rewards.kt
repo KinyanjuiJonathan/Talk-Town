@@ -328,6 +328,10 @@ private fun VoicePicker(app: TalkTownState) {
                 "Automatic uses the best online voice when connected and the best offline voice otherwise.",
             fontSize = 14.sp, color = Palette.Ink,
         )
+        if (app.speaker.hasClips(tag)) Text(
+            "Automatic also uses Kiko's own recorded British voice, which needs no internet. The phone's voice says the parts that change, such as your child's name and sums.",
+            fontSize = 14.sp, color = Palette.Ink,
+        )
         Spacer(Modifier.height(6.dp))
         VoiceRow("✨ Automatic (recommended)", chosen == null, onTry = { app.say(sample, AppLang.lang) }) {
             chosen = null; app.speaker.preferred.remove(tag); app.progress.saveVoice(tag, null)
